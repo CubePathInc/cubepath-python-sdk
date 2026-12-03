@@ -194,6 +194,46 @@ client.cdn.create_origin(zone.uuid, CreateCDNOriginRequest(
 ))
 ```
 
+### CDN cache limits, bot protection and security
+
+```python
+from cubepath.models import (
+    CDNBotProtectionUpdate,
+    CDNMetricsParams,
+    CDNSecurityAnalyticsParams,
+    CDNSecurityUpdate,
+    CreateCDNRuleRequest,
+    UpdateCDNZoneRequest,
+)
+
+# Cache limits are set by the CubePath team and are read only for you (None means no limit).
+# The zone detail carries them in zone.cache_limits; get_cache_limits adds how much you use.
+limits = client.cdn.get_cache_limits(zone.uuid)
+print(limits.max_object_bytes, limits.cache_rules.used, limits.cache_rules.max, limits.purge.used_last_hour)
+
+# Bot protection (off, log, challenge, block) and security level (off, low, medium, high).
+# zone.bot_protection.available and zone.security.available say whether the platform lets you use them.
+zone = client.cdn.update_zone(zone.uuid, UpdateCDNZoneRequest(
+    bot_protection=CDNBotProtectionUpdate(mode="challenge", ai_crawlers="block"),
+    security=CDNSecurityUpdate(level="medium"),
+))
+
+# Firewall rules take an action: block (default), challenge or allow (not for firewall_ua).
+# A bypass rule can skip "bot_protection" and "reputation". Rate limits count "by" ip, ip_path, net, asn,
+# country, ja4, header, cookie or query, and match_conditions accept {"ja4": ["t13d1516h2_8daaf6152771_02713d6af862"]}.
+client.cdn.create_waf_rule(zone.uuid, CreateCDNRuleRequest(
+    name="challenge-hosting",
+    rule_type="firewall_asn",
+    priority=10,
+    action_config={"action": "challenge", "block_asns": [14061]},
+))
+
+# Security events ranked by reason, rule, ip, asn, country, path, user_agent, pop or ja4
+top = client.cdn.security_analytics(zone.uuid, "reason", CDNSecurityAnalyticsParams(minutes=1440, action="monitored"))
+timeline = client.cdn.security_timeline(zone.uuid)
+ja4 = client.cdn.get_metrics_top_ja4(zone.uuid, CDNMetricsParams(minutes=60, limit=10))
+```
+
 ### Object Storage
 
 Buckets and keys are created asynchronously: poll until `status` is `active`. Use any S3

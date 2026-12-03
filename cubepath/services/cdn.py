@@ -3,13 +3,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cubepath.models.cdn import (
+    CDNCacheLimits,
     CDNMetricsParams,
     CDNOrigin,
     CDNPlan,
     CDNPurge,
     CDNPurgeStatus,
     CDNRule,
+    CDNSecurityAnalyticsParams,
+    CDNSecurityTimelineParams,
+    CDNSecurityTimelinePoint,
+    CDNSecurityTopResponse,
     CDNSignedURL,
+    CDNTopJa4Response,
     CDNZone,
     CreateCDNOriginRequest,
     CreateCDNRuleRequest,
@@ -178,6 +184,39 @@ class CDNService:
     def get_metrics_file_extensions(self, zone_uuid: str, params: CDNMetricsParams | None = None) -> Any:
         """Requests by file extension."""
         return self.get_metrics(zone_uuid, "file-extensions", params)
+
+    def get_metrics_top_ja4(self, zone_uuid: str, params: CDNMetricsParams | None = None) -> CDNTopJa4Response:
+        """Most frequent JA4 TLS fingerprints (needs the cdn_visitors:view permission)."""
+        return CDNTopJa4Response.from_dict(self.get_metrics(zone_uuid, "top-ja4", params))
+
+    # ── Cache limits ─────────────────────────────────────────────
+
+    def get_cache_limits(self, zone_uuid: str) -> CDNCacheLimits:
+        """Limits of the cache of the zone and how much of them is used. Set by the CubePath team; None is no limit."""
+        data: dict[str, Any] = self._client.get(f"/cdn/zones/{zone_uuid}/cache-limits")
+        return CDNCacheLimits.from_dict(data)
+
+    # ── Security analytics ───────────────────────────────────────
+
+    def security_analytics(
+        self, zone_uuid: str, by: str, params: CDNSecurityAnalyticsParams | None = None
+    ) -> CDNSecurityTopResponse:
+        """Security events of the zone ranked by one dimension (see SECURITY_ANALYTICS_BY)."""
+        query: dict[str, Any] = {"by": by}
+        if params:
+            query.update(params.to_params())
+        data: dict[str, Any] = self._client.get(f"/cdn/zones/{zone_uuid}/security-analytics", params=query)
+        return CDNSecurityTopResponse.from_dict(data)
+
+    def security_timeline(
+        self, zone_uuid: str, params: CDNSecurityTimelineParams | None = None
+    ) -> list[CDNSecurityTimelinePoint]:
+        """Security events of the zone over time."""
+        data: list[dict[str, Any]] = self._client.get(
+            f"/cdn/zones/{zone_uuid}/security-analytics/timeline",
+            params=params.to_params() if params else None,
+        )
+        return [CDNSecurityTimelinePoint.from_dict(p) for p in data]
 
     # ── Actions ──────────────────────────────────────────────────
 
