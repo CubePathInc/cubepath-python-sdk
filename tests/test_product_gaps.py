@@ -325,3 +325,14 @@ def test_load_balancer_kubernetes_ssh_and_projects() -> None:
     assert client.projects.create(CreateProjectRequest(name="p")).id == 11
     client.projects.update("11", "renamed")
     assert calls[10].method == "PUT" and body(calls[10]) == {"name": "renamed"}
+
+
+def test_console_without_vnc_info():
+    from cubepath.models.vps import VPSConsole
+
+    for payload in (
+        {"websocket_url": "wss://x", "session_id": "s"},
+        {"websocket_url": "wss://x", "session_id": "s", "vnc_info": None},
+    ):
+        console = VPSConsole.from_dict(payload)
+        assert console.websocket_url == "wss://x" and console.ticket == ""

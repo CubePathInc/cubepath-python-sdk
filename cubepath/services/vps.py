@@ -193,6 +193,6 @@ class VPSService:
         self._client.delete(f"/vps/{vps_id}/network")
 
     def console(self, vps_id: str) -> VPSConsole:
-        """Open a VNC console session (noVNC websocket URL and ticket)."""
+        """Open a console session; use the console from the CubePath panel (my.cubepath.com)."""
         data: dict[str, Any] = self._client.post(f"/vps/{vps_id}/vnc-url")
         return VPSConsole.from_dict(data)

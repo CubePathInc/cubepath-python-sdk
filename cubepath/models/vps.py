@@ -338,18 +338,18 @@ class ISOListResponse:
 
 @dataclass
 class VPSConsole:
-    """noVNC connection: open websocket_url and authenticate with ticket."""
+    """Console session. Use the console from the CubePath panel (my.cubepath.com)."""
 
     websocket_url: str = ""
     session_id: str = ""
-    ticket: str = ""
+    ticket: str = ""  # Deprecated: always empty; the console needs no password.
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> VPSConsole:
         return cls(
             websocket_url=data.get("websocket_url", ""),
             session_id=data.get("session_id", ""),
-            ticket=(data.get("vnc_info") or {}).get("ticket", ""),
+            ticket=((data.get("vnc_info") or {}).get("ticket") or ""),
         )
 
 
