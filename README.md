@@ -62,6 +62,23 @@ print(f"Task: {task.task_id}")
 | Cloud Alerts | `client.alerts` | Metric alerts and notification channels |
 | Transcoder | `client.transcoder` | Video transcoding jobs |
 
+### Regenerating a kubeconfig
+
+```python
+regen = client.kubernetes.regenerate_kubeconfig("cluster-uuid")
+cluster = client.kubernetes.wait_kubeconfig_regenerated("cluster-uuid", regen.base_generation)
+kubeconfig = client.kubernetes.get_kubeconfig("cluster-uuid")
+```
+
+**Warning:** this issues a new client certificate and revokes the previous one within seconds. Every tool
+using the old kubeconfig stops working and a security email is sent; download the new file afterwards.
+
+The request is accepted (202) and runs in the background. Poll `client.kubernetes.get(uuid).credential`:
+it is done when `regenerating` is false and `generation` is greater than `regen.base_generation`, and it
+failed when `regenerating` is false and `generation` equals `regen.base_generation`
+(`wait_kubeconfig_regenerated` applies this rule). The call is never retried; a 429 (10-minute cooldown)
+raises `APIError` with `retry_after` in seconds.
+
 ## Configuration
 
 ```python

@@ -8,6 +8,8 @@ __all__ = [
     "KubernetesVersion",
     "KubernetesPlan",
     "KubernetesCluster",
+    "KubernetesCredential",
+    "KubeconfigRegenerateResult",
     "KubernetesLocation",
     "KubernetesNetwork",
     "NodePool",
@@ -129,6 +131,46 @@ class NodePool:
 
 
 @dataclass
+class KubernetesCredential:
+    """State of the cluster's kubeconfig client certificate."""
+
+    generation: int = 0
+    issued_at: str | None = None
+    expires_at: str | None = None
+    regenerating: bool = False
+    revoke_pending: bool = False
+    legacy_valid_until: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> KubernetesCredential:
+        return cls(
+            generation=data.get("generation") or 0,
+            issued_at=data.get("issued_at"),
+            expires_at=data.get("expires_at"),
+            regenerating=bool(data.get("regenerating", False)),
+            revoke_pending=bool(data.get("revoke_pending", False)),
+            legacy_valid_until=data.get("legacy_valid_until"),
+        )
+
+
+@dataclass
+class KubeconfigRegenerateResult:
+    """Answer of ``regenerate_kubeconfig``. ``mode`` is "init" or "regenerate"."""
+
+    detail: str = ""
+    mode: str = ""
+    base_generation: int = 0
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> KubeconfigRegenerateResult:
+        return cls(
+            detail=data.get("detail", ""),
+            mode=data.get("mode", ""),
+            base_generation=data.get("base_generation") or 0,
+        )
+
+
+@dataclass
 class KubernetesCluster:
     uuid: str = ""
     name: str = ""
@@ -146,6 +188,7 @@ class KubernetesCluster:
     worker_count: int = 0
     node_pool_count: int = 0
     created_at: str = ""
+    credential: KubernetesCredential | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> KubernetesCluster:
@@ -166,6 +209,7 @@ class KubernetesCluster:
             worker_count=data.get("worker_count", 0),
             node_pool_count=data.get("node_pool_count", 0),
             created_at=data.get("created_at", ""),
+            credential=KubernetesCredential.from_dict(data["credential"]) if data.get("credential") else None,
         )
 
 

@@ -124,6 +124,14 @@ class CubePathClient:
 
     @staticmethod
     def _parse_error(response: httpx.Response) -> APIError:
+        err = CubePathClient._parse_error_body(response)
+        retry_after = response.headers.get("Retry-After", "")
+        if retry_after.isdigit():
+            err.retry_after = int(retry_after)
+        return err
+
+    @staticmethod
+    def _parse_error_body(response: httpx.Response) -> APIError:
         try:
             body = response.json()
             # FastAPI-style {"detail": "..."} or {"message": "...", "detail": "..."}
@@ -149,6 +157,7 @@ class CubePathClient:
         params: dict[str, Any] | None = None,
         raw: bool = False,
         files: dict[str, Any] | None = None,
+        retry: bool = True,
     ) -> Any:
         """Execute an API request with rate-limiting and retries.
 
@@ -158,7 +167,9 @@ class CubePathClient:
         url = f"{self._base_url}{path}"
         last_error: Exception | None = None
 
-        for attempt in range(self._max_retries + 1):
+        max_retries = self._max_retries if retry else 0
+
+        for attempt in range(max_retries + 1):
             self._rate_limit()
             headers = self._headers()
             if files is not None:
@@ -175,13 +186,13 @@ class CubePathClient:
                 )
             except httpx.HTTPError as exc:
                 last_error = exc
-                if attempt < self._max_retries:
+                if attempt < max_retries:
                     time.sleep(self._backoff(attempt))
                     continue
                 raise
 
             if resp.status_code >= 400:
-                if self._should_retry(resp.status_code) and attempt < self._max_retries:
+                if self._should_retry(resp.status_code) and attempt < max_retries:
                     last_error = self._parse_error(resp)
                     time.sleep(self._backoff(attempt))
                     continue

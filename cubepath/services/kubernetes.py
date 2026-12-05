@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+import time
 from typing import TYPE_CHECKING, Any
 
 from cubepath.models.kubernetes import (
@@ -8,6 +9,7 @@ from cubepath.models.kubernetes import (
     CreateNodePoolRequest,
     InstallAddonRequest,
     InstalledAddon,
+    KubeconfigRegenerateResult,
     KubernetesAddon,
     KubernetesCluster,
     KubernetesClusterResponse,
@@ -60,6 +62,45 @@ class KubernetesService:
     def get_kubeconfig(self, cluster_uuid: str) -> str:
         data: bytes = self._client.get_raw(f"/kubernetes/{cluster_uuid}/kubeconfig")
         return data.decode()
+
+    def regenerate_kubeconfig(self, cluster_uuid: str) -> KubeconfigRegenerateResult:
+        """Issue a new client certificate (generation N+1) and revoke the previous one within seconds.
+
+        WARNING: every tool still using the old kubeconfig stops working and a security email is sent.
+        The request is accepted (202) and runs in the background; see :meth:`wait_kubeconfig_regenerated`.
+        It is sent once and never retried. A 429 (10-minute cooldown) raises :class:`APIError` with
+        ``retry_after`` set.
+        """
+        data: dict[str, Any] = self._client.request(
+            "POST", f"/kubernetes/{cluster_uuid}/kubeconfig/regenerate", retry=False
+        )
+        return KubeconfigRegenerateResult.from_dict(data)
+
+    def wait_kubeconfig_regenerated(
+        self,
+        cluster_uuid: str,
+        base_generation: int,
+        *,
+        timeout: float = 300.0,
+        interval: float = 5.0,
+    ) -> KubernetesCluster:
+        """Poll the cluster until the regeneration finished.
+
+        Returns the cluster once ``credential.regenerating`` is false and ``credential.generation`` is greater
+        than *base_generation*. Raises ``RuntimeError`` if it is false and the generation did not advance
+        (the regeneration failed) and ``TimeoutError`` after *timeout* seconds.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            cluster = self.get(cluster_uuid)
+            cred = cluster.credential
+            if cred is not None and not cred.regenerating:
+                if cred.generation > base_generation:
+                    return cluster
+                raise RuntimeError("kubeconfig regeneration failed: generation did not advance")
+            if time.monotonic() >= deadline:
+                raise TimeoutError("kubeconfig regeneration did not finish in time")
+            time.sleep(interval)
 
     def move(self, cluster_uuid: str, project_id: str) -> None:
         self._client.post(f"/kubernetes/{cluster_uuid}/move", json={"project_id": project_id})

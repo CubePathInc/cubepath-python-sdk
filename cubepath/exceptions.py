@@ -4,7 +4,8 @@ from __future__ import annotations
 class APIError(Exception):
     """Error returned by the CubePath API."""
 
-    def __init__(self, status_code: int, message: str, detail: str = "") -> None:
+    def __init__(self, status_code: int, message: str, detail: str = "", retry_after: int | None = None) -> None:
+        self.retry_after = retry_after  # seconds from the Retry-After header, when sent
         self.status_code = status_code
         self.message = message
         self.detail = detail
