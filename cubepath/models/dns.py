@@ -110,10 +110,16 @@ class ZoneScanResponse:
     skipped: int = 0
     errors: list[str] = field(default_factory=list)
     records: list[DNSRecord] = field(default_factory=list)
+    # Set when the call created the zone and its domain has to prove its owner with a TXT record
+    # before the zone can be verified.
+    verification_txt_name: str | None = None
+    verification_txt_value: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ZoneScanResponse:
         return cls(
+            verification_txt_name=data.get("verification_txt_name"),
+            verification_txt_value=data.get("verification_txt_value"),
             imported=data.get("imported", 0),
             skipped=data.get("skipped", 0),
             errors=data.get("errors", []),
