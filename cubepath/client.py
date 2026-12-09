@@ -20,6 +20,10 @@ DEFAULT_RATE_LIMIT_INTERVAL = 0.1  # 10 req/s
 DEFAULT_AI_GATEWAY_BASE_URL = "https://ai-gateway.cubepath.com"
 
 
+# Longest Retry-After (seconds) a 429 is retried for; a longer wait is raised to the caller.
+MAX_RATE_LIMIT_WAIT = 30
+
+
 class CubePathClient:
     """CubePath API client — Python equivalent of the Go SDK."""
 
@@ -194,7 +198,14 @@ class CubePathClient:
             if resp.status_code >= 400:
                 if self._should_retry(resp.status_code) and attempt < max_retries:
                     last_error = self._parse_error(resp)
-                    time.sleep(self._backoff(attempt))
+                    wait = self._backoff(attempt)
+                    retry_after = getattr(last_error, "retry_after", None)
+                    if resp.status_code == 429 and retry_after:
+                        # A long wait (a daily limit, say) is reported, not slept through.
+                        if retry_after > MAX_RATE_LIMIT_WAIT:
+                            raise last_error
+                        wait = float(retry_after)
+                    time.sleep(wait)
                     continue
                 raise self._parse_error(resp)
 

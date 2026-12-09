@@ -28,6 +28,10 @@ class DNSZone:
     nameservers: list[str] = field(default_factory=list)
     project_id: str = ""
     created_at: str = ""
+    # Ownership proof: a TXT record to publish in the DNS that serves the domain now, before
+    # the zone can be verified. None when no proof is needed.
+    verification_txt_name: str | None = None
+    verification_txt_value: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DNSZone:
