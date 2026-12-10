@@ -166,7 +166,7 @@ class ManagedDatabaseService:
         return [LogicalDatabase.from_dict(d) for d in data]
 
     def create_database(self, md_uuid: str, name: str) -> LogicalDatabase:
-        """Create a logical database in the background. Not available for Valkey."""
+        """Create a logical database in the background. Not available for Valkey or Kafka."""
         data: dict[str, Any] = self._client.post(f"/managed-databases/{md_uuid}/databases", json={"name": name})
         return LogicalDatabase.from_dict(data)
 
