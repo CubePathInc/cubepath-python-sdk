@@ -354,7 +354,8 @@ class ManagedDatabaseScaleResponse:
 class ManagedDatabaseEndpoint:
     """One address a client connects to.
 
-    role is primary, read, bootstrap (Kafka: the address that finds the brokers) or broker (Kafka: one server);
+    role is primary, read, bootstrap (Kafka: the address that finds the brokers), broker (Kafka: one server) or
+    schema_registry (Kafka: the Schema Registry, same user and password as Kafka);
     protocol is mysql, postgresql, redis, clickhouse-native, https or kafka.
     """
 
@@ -395,6 +396,17 @@ class ManagedDatabaseCredentials:
         result.endpoints = [ManagedDatabaseEndpoint.from_dict(e) for e in data.get("endpoints") or []]
         result.connection_options = dict(data.get("connection_options") or {})
         return result
+
+    @property
+    def schema_registry_url(self) -> str | None:
+        """https URL of the Schema Registry (Kafka), from the schema_registry endpoint; None if the engine has none.
+
+        The user and password are the ones of these credentials (HTTP Basic).
+        """
+        for endpoint in self.endpoints:
+            if endpoint.role == "schema_registry":
+                return f"https://{endpoint.host}:{endpoint.port}"
+        return None
 
 
 @dataclass
@@ -602,6 +614,7 @@ class ManagedDatabaseEngineFeatures:
     failovers: bool = False
     switchover: bool = False
     allowed_cidrs: bool = False
+    schema_registry: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ManagedDatabaseEngineFeatures:

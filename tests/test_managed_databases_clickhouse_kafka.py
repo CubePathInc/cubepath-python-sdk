@@ -66,6 +66,7 @@ def test_engines_decode() -> None:
                         "point_in_time_precision": "5 minutes",
                         "restore_topics": True,
                         "allowed_cidrs": True,
+                        "schema_registry": True,
                     },
                     "backup_retention": {"min": 1, "max": 25, "default": 7},
                     "config": {
@@ -80,7 +81,7 @@ def test_engines_decode() -> None:
     (engine,) = client.managed_databases.list_engines()
     assert calls[0].url.path == "/managed-databases/engines"
     assert engine.model == "leaderless" and engine.node_counts == [1, 3]
-    assert engine.features.topics and engine.features.user_levels is None
+    assert engine.features.topics and engine.features.user_levels is None and engine.features.schema_registry
     assert engine.features.point_in_time_precision == "5 minutes"
     assert engine.backup_retention.max == 25
     assert engine.config["num_partitions"].max is None and engine.config["num_partitions"].max_from_plan == "vcpu"
@@ -349,3 +350,33 @@ def test_acls() -> None:
 def test_restore_report_is_none_when_the_instance_is_not_a_restore() -> None:
     client, _ = make_client({"GET /managed-databases/m1": {"uuid": "m1", "engine": "kafka", "restore_report": None}})
     assert client.managed_databases.get("m1").restore_report is None
+
+
+def test_credentials_schema_registry_url() -> None:
+    client, _ = make_client(
+        {
+            "GET /managed-databases/m1/credentials": {
+                "host": "k1.example",
+                "port": 9092,
+                "username": "admin",
+                "password": "x",
+                "uri": "k1.example:9092",
+                "endpoints": [
+                    {"name": "bootstrap", "role": "bootstrap", "protocol": "kafka", "host": "k1.example", "port": 9092},
+                    {
+                        "name": "schema-registry",
+                        "role": "schema_registry",
+                        "protocol": "https",
+                        "host": "k1.example",
+                        "port": 8081,
+                        "tls": True,
+                    },
+                ],
+                "connection_options": {},
+            },
+        }
+    )
+    creds = client.managed_databases.get_credentials("m1")
+    assert creds.schema_registry_url == "https://k1.example:8081"
+    creds.endpoints = creds.endpoints[:1]
+    assert creds.schema_registry_url is None
