@@ -24,7 +24,7 @@ INTERRUPTION = {
     "vps_id": 12345,
     "vps_name": "worker-7",
     "plan_name": "gp.small.spot",
-    "location": "Miami",
+    "location": "us-mia-1",
     "project_id": 7,
     "kubernetes": None,
     "action": "delete",
@@ -140,7 +140,7 @@ def test_capacity() -> None:
                 "plans": [
                     {
                         "plan_name": "gp.small.spot",
-                        "location": "Miami",
+                        "location": "us-mia-1",
                         "available": True,
                         "interruptions_30d": 3,
                         "instance_months_30d": 412.5,
@@ -151,11 +151,11 @@ def test_capacity() -> None:
             }
         }
     )
-    cap = client.spot.capacity(location="Miami", plan_name="gp.small.spot")
+    cap = client.spot.capacity(location="us-mia-1", plan_name="gp.small.spot")
     assert cap.window_days == 30
     assert cap.plans[0].available and cap.plans[0].interruption_band == "<5%"
     assert cap.plans[0].instance_months_30d == 412.5
-    assert dict(calls[0].url.params) == {"location": "Miami", "plan_name": "gp.small.spot"}
+    assert dict(calls[0].url.params) == {"location": "us-mia-1", "plan_name": "gp.small.spot"}
     client.spot.capacity()
     assert not calls[1].url.params
 
@@ -203,7 +203,7 @@ def test_event_parse_and_signature() -> None:
                 "vps_name": "worker-7",
                 "project_id": 7,
                 "plan_name": "gp.small.spot",
-                "location": "Miami",
+                "location": "us-mia-1",
                 "kubernetes": None,
                 "interruption": {
                     "id": "u1",
@@ -251,7 +251,7 @@ def _event_body(type_: str, **extra: Any) -> dict[str, Any]:
             "vps_name": "worker-1",
             "project_id": 7,
             "plan_name": "gp.small.spot",
-            "location": "Miami",
+            "location": "us-mia-1",
             **extra,
         },
     }
@@ -298,3 +298,12 @@ def test_update_rule_body_sent_as_is() -> None:
     client, calls = make_client({"PUT /spot/event-rules/7a1d": RULE})
     client.spot.update_event_rule("7a1d", UpdateSpotEventRuleRequest(name="n", events=[], enabled=False))
     assert json.loads(calls[0].content) == {"name": "n", "events": [], "enabled": False}
+
+
+def test_null_project_id_becomes_zero() -> None:
+    from cubepath.models import SpotInterruption
+
+    body = _event_body("vps.spot.interruption_risk")
+    body["data"]["project_id"] = None
+    assert SpotEvent.from_dict(body).project_id == 0
+    assert SpotInterruption.from_dict({"id": "u1", "project_id": None}).project_id == 0

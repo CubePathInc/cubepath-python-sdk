@@ -102,7 +102,7 @@ class SpotInterruption:
             vps_name=data.get("vps_name", ""),
             plan_name=data.get("plan_name", ""),
             location=data.get("location", ""),
-            project_id=data.get("project_id", 0),
+            project_id=data.get("project_id") or 0,
             kubernetes=SpotKubernetes.from_dict(data["kubernetes"]) if data.get("kubernetes") else None,
             action=data.get("action", ""),
             state=data.get("state", ""),
@@ -253,7 +253,7 @@ class SpotEvent:
             created_at=data.get("created_at", ""),
             vps_id=d.get("vps_id", 0),
             vps_name=d.get("vps_name", ""),
-            project_id=d.get("project_id", 0),
+            project_id=d.get("project_id") or 0,
             plan_name=d.get("plan_name", ""),
             location=d.get("location", ""),
             kubernetes=SpotKubernetes.from_dict(d["kubernetes"]) if d.get("kubernetes") else None,
@@ -274,7 +274,7 @@ def _event_interruption(d: dict[str, Any]) -> SpotInterruption | None:
             "vps_name": d.get("vps_name", ""),
             "plan_name": d.get("plan_name", ""),
             "location": d.get("location", ""),
-            "project_id": d.get("project_id", 0),
+            "project_id": d.get("project_id") or 0,
             "kubernetes": d.get("kubernetes"),
         }
     )
