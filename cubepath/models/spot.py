@@ -241,6 +241,8 @@ class SpotEvent:
     kubernetes: SpotKubernetes | None = None
     interruption: SpotInterruption | None = None
     risk: dict[str, Any] | None = None
+    delivery: dict[str, Any] | None = None
+    """The delivery block ({"id": "dlv_...", "attempt": N}); redeliveries repeat `id` and raise `attempt`."""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SpotEvent:
@@ -257,6 +259,7 @@ class SpotEvent:
             kubernetes=SpotKubernetes.from_dict(d["kubernetes"]) if d.get("kubernetes") else None,
             interruption=_event_interruption(d),
             risk=d.get("risk"),
+            delivery=data.get("delivery"),
         )
 
 

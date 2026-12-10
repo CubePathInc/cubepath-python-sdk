@@ -239,3 +239,62 @@ def test_event_parse_and_signature() -> None:
         }
     )
     assert risk.interruption is None and risk.risk == {"level": "elevated", "since": "x"}
+
+
+def _event_body(type_: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "id": "evt_1",
+        "type": type_,
+        "created_at": "2026-12-10T10:00:00Z",
+        "data": {
+            "vps_id": 1,
+            "vps_name": "worker-1",
+            "project_id": 7,
+            "plan_name": "gp.small.spot",
+            "location": "Miami",
+            **extra,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("type_", "state", "completed_at"),
+    [
+        ("vps.spot.interrupted", "completed", "2026-12-10T10:02:05Z"),
+        ("vps.spot.interruption_cancelled", "cancelled", "2026-12-10T10:01:00Z"),
+    ],
+)
+def test_event_worker_and_completed(type_: str, state: str, completed_at: str) -> None:
+    body = _event_body(
+        type_,
+        kubernetes={"cluster_uuid": "c1", "pool_uuid": "p1"},
+        interruption={**INTERRUPTION, "state": state, "completed_at": completed_at},
+    )
+    body["delivery"] = {"id": "dlv_1", "attempt": 2}
+    event = SpotEvent.from_dict(body)
+    assert event.kubernetes is not None and event.kubernetes.pool_uuid == "p1"
+    assert event.interruption is not None
+    assert event.interruption.state == state
+    assert event.interruption.completed_at == completed_at
+    assert event.interruption.kubernetes is not None and event.interruption.kubernetes.cluster_uuid == "c1"
+    assert event.delivery == {"id": "dlv_1", "attempt": 2}
+
+
+def test_event_without_delivery() -> None:
+    assert SpotEvent.from_dict(_event_body("vps.spot.interruption_risk")).delivery is None
+
+
+def test_models_tolerate_missing_fields() -> None:
+    from cubepath.models import SpotCapacityPlan, SpotInterruptionNotice
+
+    plan = SpotCapacityPlan.from_dict({"plan_name": "gp.small.spot"})
+    assert plan.available is False and plan.interruptions_30d == 0 and plan.interruption_band == ""
+    notice = SpotInterruptionNotice.from_dict({"id": "u1"})
+    assert notice.id == "u1" and notice.action_at == ""
+
+
+def test_update_rule_body_sent_as_is() -> None:
+    assert UpdateSpotEventRuleRequest(events=[], enabled=False).to_dict() == {"events": [], "enabled": False}
+    client, calls = make_client({"PUT /spot/event-rules/7a1d": RULE})
+    client.spot.update_event_rule("7a1d", UpdateSpotEventRuleRequest(name="n", events=[], enabled=False))
+    assert json.loads(calls[0].content) == {"name": "n", "events": [], "enabled": False}
