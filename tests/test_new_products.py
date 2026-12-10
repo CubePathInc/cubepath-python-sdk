@@ -238,9 +238,11 @@ def test_ddos_ips_and_profiles() -> None:
     sent = body(calls[2])
     assert calls[2].method == "PUT" and sent["udp_threshold_pps"] == 800 and "network" not in sent
     assert "always_on_mitigation" not in sent and sent["tcp_syn_threshold_pps"] == 10
+    assert "udp_src_pps" not in sent and profile.udp_validation_level_2_allowed is False
 
     full = UpdateDDoSProtectionProfileRequest(symmetric_routing=1).to_dict()
     assert full["symmetric_routing"] == 1 and len(full) == 27
+    assert UpdateDDoSProtectionProfileRequest(udp_src_pps=500).to_dict()["udp_src_pps"] == 500
 
     assert d.get_profile_countries("203.0.113.5")[0].iso_code == "ES"
     d.set_profile_countries("203.0.113.5", ["ES", "FR"])

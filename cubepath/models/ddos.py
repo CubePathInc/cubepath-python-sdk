@@ -121,8 +121,15 @@ class DDoSIPList:
 class UpdateDDoSProtectionProfileRequest:
     """The whole profile: an update replaces every field, so unset fields go back to these defaults.
 
-    Levels are 0-10. Modes are 0 off, 1 blacklist, 2 whitelist. default_action is 0 filter,
-    1 accept, 2 drop. Rate limits must be at least 1.
+    Levels are 0-10, except udp_validation_level (see below). Modes are 0 off, 1 blacklist,
+    2 whitelist. default_action is 0 filter, 1 accept, 2 drop. Rate limits must be at least 1.
+
+    udp_validation_level is 0, 1 or 2. 0 is off. 1 applies a per-source-IP UDP limit, and only
+    while the protected IP is under a UDP attack (above udp_threshold_pps). 2 is strict: it also
+    learns the sources seen in normal time and, under attack, drops the first packets of sources
+    it has not seen before. Level 2 is only accepted with Premium Always-On or Always-On
+    mitigation (see DDoSProtectionProfile.udp_validation_level_2_allowed). Both levels need
+    udp_threshold_pps > 0.
     """
 
     tcp_validation_level: int = 1
@@ -155,23 +162,30 @@ class UpdateDDoSProtectionProfileRequest:
     """0 or 1; left unchanged when None."""
     symmetric_routing: int | None = None
     """0 or 1; left unchanged when None."""
+    udp_src_pps: int | None = None
+    """Per-source UDP limit, 100 to 65534 and not above udp_threshold_pps. 0 means the default
+    (udp_threshold_pps / 4, minimum 100). Left unchanged when None."""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
             k: getattr(self, k)
             for k in self.__dataclass_fields__
-            if k not in ("always_on_mitigation", "symmetric_routing")
+            if k not in ("always_on_mitigation", "symmetric_routing", "udp_src_pps")
         }
         if self.always_on_mitigation is not None:
             d["always_on_mitigation"] = self.always_on_mitigation
         if self.symmetric_routing is not None:
             d["symmetric_routing"] = self.symmetric_routing
+        if self.udp_src_pps is not None:
+            d["udp_src_pps"] = self.udp_src_pps
         return d
 
 
 @dataclass
 class DDoSProtectionProfile(UpdateDDoSProtectionProfileRequest):
     network: str = ""
+    udp_validation_level_2_allowed: bool = False
+    """Read-only: true when udp_validation_level 2 can be set (the IP has Always-On mitigation)."""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DDoSProtectionProfile:
