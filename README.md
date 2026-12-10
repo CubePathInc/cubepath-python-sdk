@@ -552,11 +552,14 @@ signature is the same as for Object Storage events.
 
 ```python
 from cubepath import StorageEventSignatureError, verify_storage_event_signature
-from cubepath.models import SPOT_EVENT_INTERRUPTION_NOTICE, CreateSpotEventRuleRequest, SpotEvent
+from cubepath.models import SPOT_EVENT_INTERRUPTION_NOTICE, CreateSpotEventRuleRequest, SpotEvent, UpdateSpotEventRuleRequest
 
-client.spot.create_event_rule(
+rule = client.spot.create_event_rule(
     CreateSpotEventRuleRequest(name="failover", destination_uuid=destination_uuid, events=[SPOT_EVENT_INTERRUPTION_NOTICE])
 )
+rules = client.spot.list_event_rules()
+client.spot.update_event_rule(rule.uuid, UpdateSpotEventRuleRequest(enabled=False))
+client.spot.delete_event_rule(rule.uuid)
 
 @app.post("/hooks/spot")
 def spot_hook():
