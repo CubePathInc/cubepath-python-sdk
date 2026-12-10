@@ -580,6 +580,16 @@ req.country_mode = 2        # whitelist
 client.ddos_mitigation.update_profile("203.0.113.5", req)
 client.ddos_mitigation.set_profile_countries("203.0.113.5", ["ES", "FR"])
 
+# Per-source UDP limit. udp_validation_level: 0 off, 1 per-source limit that acts only while the
+# IP is under a UDP attack (above udp_threshold_pps), 2 strict (also learns the usual sources and
+# drops the first packets of unknown ones under attack; needs Always-On mitigation, see
+# profile.udp_validation_level_2_allowed). Both levels need udp_threshold_pps > 0.
+req = client.ddos_mitigation.get_profile("203.0.113.5").to_request()
+req.udp_validation_level = 1
+req.udp_src_pps = 500  # 100..65534, not above udp_threshold_pps; 0 = udp_threshold_pps / 4 (min 100)
+client.ddos_mitigation.update_profile("203.0.113.5", req)
+# udp_src_pps = None (the default) leaves the stored value unchanged.
+
 client.ddos_mitigation.create_firewall_rule(CreateDDoSFirewallRuleRequest(
     network="203.0.113.5", protocol=17, dst_port=0, action=0,  # drop all UDP
 ))
