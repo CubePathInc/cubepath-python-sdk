@@ -4,6 +4,7 @@ import builtins
 from typing import TYPE_CHECKING, Any
 
 from cubepath.models.projects import ProjectResponse
+from cubepath.models.spot import SpotInterruptionPage, VPSSpot
 from cubepath.models.vps import (
     VPS,
     AvailabilityGroup,
@@ -21,6 +22,7 @@ from cubepath.models.vps import (
     VPSLocationPlans,
     VPSTemplatesResponse,
 )
+from cubepath.services.spot import _interruption_params
 
 if TYPE_CHECKING:
     from cubepath.client import CubePathClient
@@ -196,3 +198,18 @@ class VPSService:
         """Open a console session; use the console from the CubePath panel (my.cubepath.com)."""
         data: dict[str, Any] = self._client.post(f"/vps/{vps_id}/vnc-url")
         return VPSConsole.from_dict(data)
+
+    def spot(self, vps_id: int | str) -> VPSSpot:
+        """The spot block of a server: the open interruption notice and the interruption risk.
+        Not found when the server is not a spot instance."""
+        data: dict[str, Any] = self._client.get(f"/vps/{vps_id}/spot")
+        return VPSSpot.from_dict(data)
+
+    def spot_interruptions(
+        self, vps_id: int | str, state: str | None = None, limit: int = 50, before: str | None = None
+    ) -> SpotInterruptionPage:
+        """Interruption history of one server, newest first, also after it was deleted."""
+        data: dict[str, Any] = self._client.get(
+            f"/vps/{vps_id}/spot/interruptions", params=_interruption_params(state, limit, before)
+        )
+        return SpotInterruptionPage.from_dict(data)

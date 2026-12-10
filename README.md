@@ -46,6 +46,7 @@ print(f"Task: {task.task_id}")
 | VPS Backups | `client.vps.backups()` | VPS backup management |
 | VPS ISOs | `client.vps.isos()` | ISO mount/unmount |
 | Availability Groups | `client.vps.availability_groups()` | Spread groups of VPS |
+| Spot | `client.spot`, `client.vps.spot(id)` | Spot instances: interruption notices and history, capacity, webhook rules |
 | Baremetal | `client.baremetal` | Bare metal servers |
 | Networks | `client.networks` | Private networks, routes, BGP peers |
 | Floating IPs | `client.floating_ips` | Floating IP addresses |
@@ -526,6 +527,52 @@ change = client.object_storage.put_bucket_lifecycle(bucket.uuid, [
 ])
 lifecycle = client.object_storage.get_bucket_lifecycle(bucket.uuid)  # lifecycle.applied once done
 client.object_storage.delete_bucket_lifecycle(bucket.uuid)
+```
+
+### Spot instances
+
+A server on a `gp.*.spot` plan (`plan.spot` is true) costs less and can be deleted with notice when the
+host needs its memory back. `vps.spot` is `None` for any other server; on a spot one it holds the open
+notice, if any, and `interruption_risk` (`normal` or `elevated`). During a notice the server cannot be
+resized, reinstalled, backed up or snapshotted (HTTP 409); it is deleted at `action_at`.
+
+```python
+spot = client.vps.spot(vps_id)
+if spot.interruption:
+    print("deleted at", spot.interruption.action_at)  # ISO 8601 UTC; powered off at hard_stop_at at the latest
+
+page = client.spot.list_interruptions(state="completed", limit=20)  # older: before=page.next_before
+cap = client.spot.capacity(location="Miami")  # availability and 30-day interruption band per plan
+```
+
+Get the notice pushed to a webhook: reuse a destination of `client.object_storage`
+(`create_event_destination`) and subscribe it with a rule. The events are `vps.spot.interruption_notice`,
+`vps.spot.interrupted`, `vps.spot.interruption_risk` and `vps.spot.interruption_cancelled`. The
+signature is the same as for Object Storage events.
+
+```python
+from cubepath import StorageEventSignatureError, verify_storage_event_signature
+from cubepath.models import SPOT_EVENT_INTERRUPTION_NOTICE, CreateSpotEventRuleRequest, SpotEvent
+
+client.spot.create_event_rule(
+    CreateSpotEventRuleRequest(name="failover", destination_uuid=destination_uuid, events=[SPOT_EVENT_INTERRUPTION_NOTICE])
+)
+
+@app.post("/hooks/spot")
+def spot_hook():
+    try:
+        verify_storage_event_signature(
+            secret,
+            request.headers.get("CubePath-Timestamp", ""),
+            request.get_data(),
+            request.headers.get("CubePath-Signature", ""),
+        )
+    except StorageEventSignatureError:
+        return "", 401
+    event = SpotEvent.from_dict(request.get_json())
+    if event.type == SPOT_EVENT_INTERRUPTION_NOTICE:
+        drain(event.vps_id, deadline=event.interruption.action_at)  # your code
+    return "", 204  # deliveries are at least once: deduplicate by event.id
 ```
 
 ### Managed Databases

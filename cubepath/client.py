@@ -78,6 +78,7 @@ class CubePathClient:
         from cubepath.services.object_storage import ObjectStorageService
         from cubepath.services.pricing import PricingService
         from cubepath.services.projects import ProjectService
+        from cubepath.services.spot import SpotService
         from cubepath.services.ssh_keys import SSHKeyService
         from cubepath.services.transcoder import TranscoderService
         from cubepath.services.vps import VPSService
@@ -85,6 +86,7 @@ class CubePathClient:
         self.projects = ProjectService(self)
         self.ssh_keys = SSHKeyService(self)
         self.vps = VPSService(self)
+        self.spot = SpotService(self)
         self.baremetal = BaremetalService(self)
         self.networks = NetworkService(self)
         self.floating_ips = FloatingIPService(self)
