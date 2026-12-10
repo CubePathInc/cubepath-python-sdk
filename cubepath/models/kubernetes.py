@@ -56,6 +56,7 @@ class KubernetesPlan:
     """Hourly price with the active discount; None when there is no discount. price_per_hour stays the list price."""
     discount_percent: float | None = None
     discount_label: str | None = None
+    spot: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> KubernetesPlan:

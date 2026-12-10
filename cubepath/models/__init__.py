@@ -13,6 +13,7 @@ from cubepath.models.networks import *  # noqa: F403
 from cubepath.models.object_storage import *  # noqa: F403
 from cubepath.models.pricing import *  # noqa: F403
 from cubepath.models.projects import *  # noqa: F403
+from cubepath.models.spot import *  # noqa: F403
 from cubepath.models.ssh_keys import *  # noqa: F403
 from cubepath.models.transcoder import *  # noqa: F403
 from cubepath.models.vps import *  # noqa: F403

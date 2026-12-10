@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from cubepath.models.spot import VPSSpot
+
 __all__ = [
     "VPS",
     "VPSPlan",
@@ -44,6 +46,8 @@ class VPSPlan:
     """Hourly price with the active discount; None when there is no discount. price_per_hour stays the list price."""
     discount_percent: float | None = None
     discount_label: str | None = None
+    spot: bool = False
+    """True for a spot plan (gp.*.spot): cheaper, and it can be interrupted with notice."""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> VPSPlan:
@@ -140,6 +144,8 @@ class VPS:
     network: NetworkInfo | None = None
     ssh_keys: list[str] = field(default_factory=list)
     created_at: str = ""
+    spot: VPSSpot | None = None
+    """None when the plan is not a spot plan."""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> VPS:
@@ -159,6 +165,7 @@ class VPS:
             network=NetworkInfo.from_dict(data["network"]) if data.get("network") else None,
             ssh_keys=data.get("ssh_keys", []),
             created_at=data.get("created_at", ""),
+            spot=VPSSpot.from_dict(data["spot"]) if data.get("spot") else None,
         )
 
 
@@ -372,6 +379,7 @@ class VPSPlanOption:
     discount_percent: float | None = None
     discount_label: str | None = None
     status: int = 0
+    spot: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> VPSPlanOption:
