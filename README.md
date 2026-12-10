@@ -566,7 +566,7 @@ client.managed_databases.delete(db.uuid)
 
 `list_engines()` tells what each engine offers (versions, node counts, endpoints, features). ClickHouse users
 take an `access_level` and a `database_scope` (the other engines refuse `database_scope`), and `get_credentials()` returns every `endpoints` entry and the
-`connection_options` of the client. Apache Kafka has topics and ACL rules; a new user has access to nothing
+`connection_options` of the client. Apache Kafka credentials also give `schema_registry_url`, the https address of its Schema Registry (same user and password, HTTP Basic). Apache Kafka has topics and ACL rules; a new user has access to nothing
 until it gets a rule:
 
 ```python
