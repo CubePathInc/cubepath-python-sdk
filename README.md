@@ -542,7 +542,7 @@ if spot.interruption:
     print("deleted at", spot.interruption.action_at)  # ISO 8601 UTC; powered off at hard_stop_at at the latest
 
 page = client.spot.list_interruptions(state="completed", limit=20)  # older: before=page.next_before
-cap = client.spot.capacity(location="Miami")  # availability and 30-day interruption band per plan
+cap = client.spot.capacity(location="us-mia-1")  # availability and 30-day interruption band per plan
 ```
 
 Get the notice pushed to a webhook: reuse a destination of `client.object_storage`
