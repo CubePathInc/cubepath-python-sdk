@@ -107,7 +107,7 @@ def test_managed_database_lifecycle() -> None:
             version="7.2.11",
             plan_uuid="p1",
             replicas=2,
-            backup=ManagedDatabaseBackupConfig(schedule_cron="0 3 * * *"),
+            backup=ManagedDatabaseBackupConfig(hour_utc=3),
         )
     )
     assert created.status == "provisioning"
@@ -118,14 +118,14 @@ def test_managed_database_lifecycle() -> None:
         "version": "7.2.11",
         "plan_uuid": "p1",
         "replicas": 2,
-        "backup": {"schedule_cron": "0 3 * * *", "retention_days": 7},
+        "backup": {"hour_utc": 3, "retention_days": 7},
     }
     assert md.list()[0].endpoint_port == 6379
     got = md.get("m1")
     assert got.plan.name == "valkey.micro" and got.location.location_name == "eu-bcn-1"
 
-    md.update("m1", UpdateManagedDatabaseRequest(label="prod", backup=ManagedDatabaseBackupPolicyUpdate(enabled=False)))
-    assert calls[4].method == "PATCH" and body(calls[4]) == {"label": "prod", "backup": {"enabled": False}}
+    md.update("m1", UpdateManagedDatabaseRequest(label="prod", backup=ManagedDatabaseBackupPolicyUpdate(hour_utc=4)))
+    assert calls[4].method == "PATCH" and body(calls[4]) == {"label": "prod", "backup": {"hour_utc": 4}}
     md.configure_protection("m1", True)
     assert calls[5].url.path == "/managed-databases/m1/protection" and body(calls[5]) == {"enabled": True}
     md.delete("m1")

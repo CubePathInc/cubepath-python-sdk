@@ -55,7 +55,7 @@ print(f"Task: {task.task_id}")
 | CDN | `client.cdn` | CDN zones, origins, rules, WAF, cache purge, signed URLs, metrics |
 | Object Storage | `client.object_storage` | S3 compatible buckets, access keys, replication, usage |
 | Kubernetes | `client.kubernetes` | K8s clusters, node pools, addons, metrics |
-| Managed Databases | `client.managed_databases` | Managed MySQL, Valkey and PostgreSQL |
+| Managed Databases | `client.managed_databases` | Managed MySQL, PostgreSQL, Valkey, ClickHouse and Apache Kafka |
 | Pricing | `client.pricing` | Pricing information |
 | DDoS | `client.ddos` | DDoS attack reports |
 | DDoS Mitigation | `client.ddos_mitigation` | Premium protection profiles, filters, firewall rules, traffic capture |
@@ -562,6 +562,28 @@ print(user.password)  # only returned here
 client.managed_databases.scale(db.uuid, replicas=3)
 client.managed_databases.update_config(db.uuid, {"max_connections": 200})
 client.managed_databases.delete(db.uuid)
+```
+
+`list_engines()` tells what each engine offers (versions, node counts, endpoints, features). ClickHouse users
+take an `access_level` and a `database_scope`, and `get_credentials()` returns every `endpoints` entry and the
+`connection_options` of the client. Apache Kafka has topics and ACL rules; a new user has access to nothing
+until it gets a rule:
+
+```python
+from cubepath.models import (
+    CreateManagedDatabaseACLRequest,
+    CreateManagedDatabaseTopicRequest,
+    RestoreManagedDatabaseRequest,
+)
+
+md = client.managed_databases
+md.create_topic(kafka.uuid, CreateManagedDatabaseTopicRequest(name="orders", partitions=3))
+md.create_acl(kafka.uuid, CreateManagedDatabaseACLRequest(
+    user_uuid=user.uuid, role="producer_consumer", topic_pattern_type="prefixed", topic_pattern="orders",
+))
+md.scale(kafka.uuid, replicas=1, confirm_data_redundancy_loss=True)  # from 3 servers to 1
+md.backup(kafka.uuid)
+md.restore(kafka.uuid, RestoreManagedDatabaseRequest(name="orders-copy", restore_topics=["orders"]))
 ```
 
 ### DDoS Mitigation
