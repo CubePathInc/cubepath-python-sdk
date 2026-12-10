@@ -125,7 +125,21 @@ def test_credentials_endpoints_and_detail_fields() -> None:
                 "backup_hour_utc": 3,
                 "read_host": None,
                 "allowed_cidrs": ["203.0.113.0/24"],
-                "restore_report": {"summary": {"gaps": 0}},
+                "restore_report": {
+                    "summary": "1 topic restored, 1 gap",
+                    "topics": [
+                        {
+                            "name": "orders",
+                            "records": 1200,
+                            "retention_ms_original": 3600000,
+                            "retention_ms_final": 86400000,
+                            "retention_extended": True,
+                            "gaps": [{"partition": 0, "from_offset": 10, "to_offset": 20}],
+                        },
+                        {"name": "logs"},
+                    ],
+                    "warnings": ["a gap in orders"],
+                },
                 "plan": {
                     "uuid": "p1",
                     "versions": ["4.0"],
@@ -139,7 +153,18 @@ def test_credentials_endpoints_and_detail_fields() -> None:
     assert creds.connection_options["sasl_mechanism"] == "SCRAM-SHA-512"
     db = client.managed_databases.get("m1")
     assert db.allowed_cidrs == ["203.0.113.0/24"] and db.engine_version == "4.0.1" and db.backup_hour_utc == 3
-    assert db.restore_report == {"summary": {"gaps": 0}} and db.read_host is None
+    report = db.restore_report
+    assert report is not None and report.summary == "1 topic restored, 1 gap" and report.warnings == ["a gap in orders"]
+    orders, logs = report.topics
+    assert (orders.name, orders.records, orders.retention_ms_original, orders.retention_ms_final) == (
+        "orders",
+        1200,
+        3600000,
+        86400000,
+    )
+    assert orders.retention_extended and (orders.gaps[0].partition, orders.gaps[0].to_offset) == (0, 20)
+    assert logs.records is None and logs.gaps == [] and not logs.retention_extended
+    assert db.read_host is None
     assert db.plan.versions == ["4.0"] and db.plan.limits == {"max_partitions": 300, "producer_byte_rate": None}
 
 
@@ -319,3 +344,8 @@ def test_acls() -> None:
     }
     md.delete_acl("m1", "a2")
     assert calls[2].method == "DELETE" and calls[2].url.path == "/managed-databases/m1/acls/a2"
+
+
+def test_restore_report_is_none_when_the_instance_is_not_a_restore() -> None:
+    client, _ = make_client({"GET /managed-databases/m1": {"uuid": "m1", "engine": "kafka", "restore_report": None}})
+    assert client.managed_databases.get("m1").restore_report is None

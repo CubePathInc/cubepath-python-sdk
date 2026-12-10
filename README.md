@@ -565,7 +565,7 @@ client.managed_databases.delete(db.uuid)
 ```
 
 `list_engines()` tells what each engine offers (versions, node counts, endpoints, features). ClickHouse users
-take an `access_level` and a `database_scope`, and `get_credentials()` returns every `endpoints` entry and the
+take an `access_level` and a `database_scope` (the other engines refuse `database_scope`), and `get_credentials()` returns every `endpoints` entry and the
 `connection_options` of the client. Apache Kafka has topics and ACL rules; a new user has access to nothing
 until it gets a rule:
 
@@ -583,7 +583,12 @@ md.create_acl(kafka.uuid, CreateManagedDatabaseACLRequest(
 ))
 md.scale(kafka.uuid, replicas=1, confirm_data_redundancy_loss=True)  # from 3 servers to 1
 md.backup(kafka.uuid)
-md.restore(kafka.uuid, RestoreManagedDatabaseRequest(name="orders-copy", restore_topics=["orders"]))
+copy = md.restore(kafka.uuid, RestoreManagedDatabaseRequest(name="orders-copy", restore_topics=["orders"]))
+# once the restore has finished, the new instance carries the gaps of the backup and the final retention of each topic
+report = md.get(copy.uuid).restore_report
+if report:
+    for topic in report.topics:
+        print(topic.name, topic.records, topic.retention_ms_final, topic.gaps)
 ```
 
 ### DDoS Mitigation

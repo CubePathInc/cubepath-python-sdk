@@ -9,6 +9,9 @@ __all__ = [
     "ManagedDatabaseLocation",
     "ManagedDatabase",
     "ManagedDatabaseDetail",
+    "RestoreReport",
+    "RestoreReportTopic",
+    "RestoreReportGap",
     "ManagedDatabaseBackupConfig",
     "ManagedDatabaseBackupPolicyUpdate",
     "CreateManagedDatabaseRequest",
@@ -142,6 +145,57 @@ class ManagedDatabase:
 
 
 @dataclass
+class RestoreReportGap:
+    """A range of offsets of one partition that the backup did not have."""
+
+    partition: int = 0
+    from_offset: int = 0
+    to_offset: int = 0
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> RestoreReportGap:
+        result: RestoreReportGap = _simple(cls, data)
+        return result
+
+
+@dataclass
+class RestoreReportTopic:
+    """What the restore did with one Apache Kafka topic."""
+
+    name: str = ""
+    records: int | None = None
+    retention_ms_original: int | None = None
+    retention_ms_final: int | None = None
+    retention_extended: bool = False
+    """True when the retention was lengthened so the restored records are not deleted at once."""
+    gaps: list[RestoreReportGap] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> RestoreReportTopic:
+        result: RestoreReportTopic = _simple(cls, data)
+        result.gaps = [RestoreReportGap.from_dict(g) for g in (data or {}).get("gaps") or []]
+        return result
+
+
+@dataclass
+class RestoreReport:
+    """Result of an Apache Kafka restore: the gaps of the backup and the final retention of each topic."""
+
+    summary: str = ""
+    topics: list[RestoreReportTopic] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> RestoreReport:
+        data = data or {}
+        return cls(
+            summary=data.get("summary") or "",
+            topics=[RestoreReportTopic.from_dict(t) for t in data.get("topics") or []],
+            warnings=list(data.get("warnings") or []),
+        )
+
+
+@dataclass
 class ManagedDatabaseDetail(ManagedDatabase):
     topology: str = ""
     plan: ManagedDatabasePlan = field(default_factory=ManagedDatabasePlan)
@@ -157,15 +211,17 @@ class ManagedDatabaseDetail(ManagedDatabase):
     """Host for reads; None for engines without one, such as ClickHouse and Kafka."""
     billing_type: str = ""
     updated_at: str = ""
-    restore_report: dict[str, Any] | None = None
+    restore_report: RestoreReport | None = None
     """Set on a finished Apache Kafka restore: the gaps of the backup and the final retention of each restored
-    topic (summary, topics, warnings)."""
+    topic. None when the instance is not a restore or the restore has not finished."""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ManagedDatabaseDetail:
         result: ManagedDatabaseDetail = _simple(cls, data)
         result.plan = ManagedDatabasePlan.from_dict(data.get("plan"))
         result.location = ManagedDatabaseLocation.from_dict(data.get("location"))
+        report = data.get("restore_report")
+        result.restore_report = RestoreReport.from_dict(report) if report else None
         return result
 
 
@@ -423,7 +479,8 @@ class ManagedDatabaseUser:
     access_level: str = ""
     """read, write or admin in ClickHouse; the other engines keep write."""
     database_scope: list[str] | None = None
-    """Logical databases the user reaches; None means every database."""
+    """ClickHouse only: logical databases the user reaches; None means every database. Always None in the other
+    engines."""
     password_managed: bool = True
     """False for a user created with SQL whose password the platform does not know until a password reset."""
     created_at: str | None = None
@@ -442,7 +499,8 @@ class CreateManagedDatabaseUserRequest:
     access_level: str | None = None
     """read, write (default) or admin. ClickHouse only: the other engines refuse it."""
     database_scope: list[str] | None = None
-    """Logical databases the user can reach; None means every database. ClickHouse only."""
+    """Logical databases the user can reach; None means every database. ClickHouse only: MySQL, PostgreSQL, Valkey
+    and Apache Kafka refuse it."""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"username": self.username}
@@ -477,7 +535,7 @@ class UpdateManagedDatabaseUserRequest:
     access_level: str | None = None
     """read, write or admin."""
     database_scope: list[str] | None = None
-    """Replaces the logical databases the user can reach."""
+    """ClickHouse only: replaces the logical databases the user can reach."""
     all_databases: bool = False
     """Gives the user every database again (sends database_scope as an explicit null)."""
 
@@ -798,6 +856,10 @@ class ManagedDatabaseACL:
 
     role is producer, consumer, producer_consumer or admin; the pattern types are literal or prefixed. A None group
     pattern means the same type and pattern as the topic's. status is pending, active, error or deleting.
+
+    admin is producer_consumer plus reading the configuration of the matching topics and deleting their consumer
+    groups; it does not create, change or delete topics (use the topic methods). With a prefixed pattern every role
+    but consumer can also create topics under the prefix with its own Kafka client.
     """
 
     uuid: str = ""
