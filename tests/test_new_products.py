@@ -37,7 +37,10 @@ def make_client(responses: dict[str, Any]) -> tuple[CubePathClient, list[httpx.R
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
-        return httpx.Response(200, json=responses.get(f"{request.method} {request.url.path}", {}))
+        value = responses.get(f"{request.method} {request.url.path}", {})
+        if isinstance(value, list) and value and isinstance(value[0], tuple):
+            value = value.pop(0)[1]  # one answer per call, in order
+        return httpx.Response(200, json=value)
 
     client = CubePathClient(
         "test-token",
@@ -291,11 +294,62 @@ def test_ddos_prefix_lists_and_firewall() -> None:
 def test_ddos_traffic_capture() -> None:
     client, calls = make_client(
         {
-            "POST /ddos-mitigation/traffic-capture": {
-                "total_logs": 1,
-                "logs": [{"src_ip": "192.0.2.1", "is_drop": True}],
-            },
-            "POST /ddos-mitigation/traffic-capture/stats": {"total_drop": 5, "buckets": [{"drop_count": 5}]},
+            "POST /graphql": [
+                (
+                    0,
+                    {
+                        "data": {
+                            "ddosTrafficCapture": [
+                                {
+                                    "tsUs": 1790000000123456,
+                                    "node": None,
+                                    "srcIp": "192.0.2.1",
+                                    "dstIp": "203.0.113.5",
+                                    "srcCountry": "",
+                                    "srcPort": 1,
+                                    "dstPort": 443,
+                                    "protocol": "TCP",
+                                    "mitigationName": None,
+                                    "isDrop": True,
+                                    "packetLen": 60,
+                                    "ttl": 50,
+                                    "sampleRate": None,
+                                    "tcpFlags": None,
+                                    "icmpType": None,
+                                    "icmpCode": None,
+                                    "payloadLen": None,
+                                    "payload": None,
+                                }
+                            ]
+                        }
+                    },
+                ),
+                (
+                    0,
+                    {
+                        "data": {
+                            "ddosTrafficStats": {
+                                "intervalSeconds": 300,
+                                "scrubber": [
+                                    {"ts": 1790000000, "passCount": 1, "dropCount": 5, "passBytes": 1, "dropBytes": 1}
+                                ],
+                                "edge": None,
+                                "buckets": [
+                                    {
+                                        "ts": 1790000000,
+                                        "passCount": 1,
+                                        "droppedCount": 5,
+                                        "totalCount": 6,
+                                        "passBytes": 1,
+                                        "droppedBytes": 1,
+                                        "totalBytes": 2,
+                                    }
+                                ],
+                            }
+                        }
+                    },
+                ),
+            ],
             "GET /ddos-mitigation/traffic-capture/protected-ips": {"total": 1, "ips": [{"address": "203.0.113.5"}]},
         }
     )
@@ -309,16 +363,22 @@ def test_ddos_traffic_capture() -> None:
             has_payload=False,
         )
     )
-    assert cap.logs[0].is_drop
-    assert body(calls[0]) == {
-        "start_time": "2026-09-30T10:00:00Z",
-        "end_time": "2026-09-30T11:00:00Z",
-        "destination_ip": "203.0.113.5",
-        "include_dst_ports": [443],
-        "has_payload": False,
+    assert cap.logs[0].is_drop and cap.total_logs == 1 and cap.logs[0].action == "DROP"
+    assert cap.logs[0].src_country is None and cap.start_time == "2026-09-30T10:00:00+00:00"
+    assert calls[0].url.path == "/graphql"
+    assert body(calls[0])["variables"] == {
+        "filter": {
+            "startTime": 1790762400,
+            "endTime": 1790766000,
+            "destinationIp": "203.0.113.5",
+            "includeDstPorts": [443],
+            "hasPayload": False,
+        }
     }
-    stats = d.get_traffic_stats(DDoSTrafficStatsRequest(start_time="a", end_time="b", interval="5m"))
-    assert stats.buckets[0].drop_count == 5 and body(calls[1])["interval"] == "5m"
+    stats = d.get_traffic_stats(
+        DDoSTrafficStatsRequest(start_time="2026-09-30T10:00:00Z", end_time="2026-09-30T11:00:00Z", interval="5m")
+    )
+    assert stats.buckets[0].drop_count == 5 and body(calls[1])["variables"]["filter"]["interval"] == "M5"
     assert d.list_capture_ips()[0].address == "203.0.113.5"
 
 

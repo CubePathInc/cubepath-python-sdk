@@ -35,6 +35,7 @@ from cubepath.models.object_storage import (
     UpdateObjectStorageEventRuleRequest,
     UpdateObjectStorageReplicationRequest,
 )
+from cubepath.services import _graphql as _gql
 
 if TYPE_CHECKING:
     from cubepath.client import CubePathClient
@@ -158,17 +159,19 @@ class ObjectStorageService:
     ) -> ObjectStorageEventDeliveries:
         """A page of the delivery history, newest first. status is success, failed or dead; limit 1
         to 200 (default 50); before is unix milliseconds: pass next_before of the previous page."""
-        params: dict[str, Any] = {}
-        if status:
-            params["status"] = status
-        if limit is not None:
-            params["limit"] = limit
-        if before is not None:
-            params["before"] = before
-        data: dict[str, Any] = self._client.get(
-            f"/object-storage/event-destinations/{uuid}/deliveries", params=params or None
-        )
-        return ObjectStorageEventDeliveries.from_dict(data)
+        variables, count = _gql.deliveries_variables(uuid, status, limit, before)
+        data = self._client.graphql(_gql.DELIVERIES_DOCUMENT, variables)
+        page = _gql.shape_deliveries(data, count)
+        # GraphQL gives the bucket uuid only: the names come from one more read, as REST joined them.
+        uuids = list(dict.fromkeys(d["bucket_uuid"] for d in page["deliveries"] if d["bucket_uuid"]))
+        if uuids:
+            uuids = uuids[: _gql.MAX_BUCKET_NAME_LOOKUPS]
+            document, lookup = _gql.bucket_names_document(uuids)
+            found = self._client.graphql(document, lookup, partial=True)
+            names = {u: (found.get(f"b{i}") or {}).get("name") for i, u in enumerate(uuids)}
+            for d in page["deliveries"]:
+                d["bucket_name"] = names.get(d["bucket_uuid"])
+        return ObjectStorageEventDeliveries.from_dict(page)
 
     def list_event_rules(self, bucket_uuid: str) -> list[ObjectStorageEventRule]:
         data: list[dict[str, Any]] = self._client.get(f"/object-storage/buckets/{bucket_uuid}/event-rules")
@@ -283,8 +286,8 @@ class ObjectStorageService:
         self, *, period: str | None = None, project_id: int | None = None, tier: str | None = None
     ) -> ObjectStorageUsage:
         """Month usage and cost per tier and bucket. period is YYYY-MM, default the current month."""
-        data: dict[str, Any] = self._client.get("/object-storage/usage", params=_filters(project_id, tier, period))
-        return ObjectStorageUsage.from_dict(data)
+        data = self._client.graphql(_gql.USAGE_DOCUMENT, _gql.usage_variables(period, project_id, tier))
+        return ObjectStorageUsage.from_dict(_gql.shape_usage(data))
 
     # ── Charts ───────────────────────────────────────────────────
 

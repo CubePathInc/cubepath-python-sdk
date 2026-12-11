@@ -217,6 +217,12 @@ def test_cdn_purge_token_auth_and_metrics() -> None:
             "POST /cdn/zones/z1/token-auth/rotate-secret": {"detail": "ok", "token_auth_secret": "s3cret"},
             "POST /cdn/zones/z1/token-auth/sign-url": {"signed_url": "https://x/a?t=1", "token": "t", "expires": 99},
             "PATCH /cdn/zones/z1": {"uuid": "z1", "token_auth_enabled": True, "token_auth_secret": "first"},
+            "POST /graphql": {
+                "data": {
+                    "cdnTopUrls": [{"url": "/", "requests": 3, "bandwidth": 9}],
+                    "cdnFileExtensions": [{"extension": "js", "requests": 2, "bandwidth": 5}],
+                }
+            },
         }
     )
     cdn = client.cdn
@@ -231,11 +237,17 @@ def test_cdn_purge_token_auth_and_metrics() -> None:
     assert zone.token_auth_secret == "first"
     assert body(calls[4]) == {"token_auth_enabled": True, "cors_enabled": False}
 
-    cdn.get_metrics_top_urls("z1", CDNMetricsParams(minutes=1440, limit=5, country="ES"))
+    top = cdn.get_metrics_top_urls("z1", CDNMetricsParams(minutes=1440, limit=5, country="ES"))
     cdn.get_metrics_file_extensions("z1")
-    assert calls[5].url.path == "/cdn/zones/z1/metrics/top-urls"
-    assert calls[5].url.params == httpx.QueryParams({"minutes": "1440", "limit": "5", "country": "ES"})
-    assert calls[6].url.path == "/cdn/zones/z1/metrics/file-extensions"
+    assert calls[5].url.path == "/graphql" and calls[6].url.path == "/graphql"
+    assert body(calls[5])["variables"] == {
+        "zoneUuid": "z1",
+        "minutes": 1440,
+        "limit": 5,
+        "filter": {"countries": ["ES"]},
+    }
+    assert top == {"zone_uuid": "z1", "period_minutes": 1440, "data": [{"url": "/", "requests": 3, "bandwidth": 9}]}
+    assert body(calls[6])["variables"] == {"zoneUuid": "z1", "minutes": 60, "limit": 20}
 
 
 def test_dns_health_checks_regions_and_import() -> None:
@@ -293,8 +305,26 @@ def test_load_balancer_kubernetes_ssh_and_projects() -> None:
                 "detail": "ok",
                 "targets": [{"uuid": "t1", "target_type": "vps", "target_uuid": "5"}],
             },
-            "GET /kubernetes/c1/metrics": {"start": 1, "end": 2, "step": 60, "metrics": {"nodes_ready": [[1, 3]]}},
-            "GET /kubernetes/c1/nodes/n1/metrics": {"step": 60, "metrics": {}},
+            "POST /graphql": {
+                "data": {
+                    "kubernetesCluster": {
+                        "metrics": {
+                            "start": 1,
+                            "end": 2,
+                            "step": 60,
+                            "series": [{"name": "nodes_ready", "unit": "COUNT", "points": [{"ts": 1, "value": 3}]}],
+                        },
+                        "nodes": [
+                            {
+                                "name": "n1",
+                                "allocatable": {"cpuM": 2000},
+                                "metrics": {"start": 1, "end": 2, "step": 60, "series": []},
+                                "vps": None,
+                            }
+                        ],
+                    }
+                }
+            },
             "GET /sshkey/user/sshkeys": {"sshkeys": [{"id": 1, "name": "laptop"}]},
             "PUT /sshkey/1": {"detail": "ok", "sshkey": {"id": 1, "name": "desk"}},
             "POST /sshkey/create": {"detail": "ok", "ssh_key_id": 2, "name": "new"},
@@ -311,7 +341,7 @@ def test_load_balancer_kubernetes_ssh_and_projects() -> None:
     assert [c.url.path for c in calls[1:3]] == ["/loadbalancer/lb1/protection", "/loadbalancer/lb1/move-project"]
 
     assert client.kubernetes.get_metrics("c1", "24h").metrics["nodes_ready"] == [[1, 3]]
-    assert calls[3].url.params["time_range"] == "24h"
+    assert calls[3].url.path == "/graphql" and body(calls[3])["variables"] == {"uuid": "c1", "range": "H24"}
     assert client.kubernetes.get_node_metrics("c1", "n1").step == 60
     client.kubernetes.configure_protection("c1", True)
     assert calls[5].url.path == "/kubernetes/c1/protection" and body(calls[5]) == {"enabled": True}

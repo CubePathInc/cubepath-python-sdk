@@ -11,6 +11,8 @@ from cubepath.exceptions import APIError
 
 DEFAULT_BASE_URL = "https://api.cubepath.com"
 SDK_VERSION = "0.18.1"
+CLIENT_NAME = "cubepath-python-sdk"
+CLIENT_HEADER = "X-CubePath-Client"
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_RETRY_WAIT_MIN = 1.0
@@ -137,6 +139,8 @@ class CubePathClient:
             "Content-Type": "application/json",
             "Accept": "application/json",
             "User-Agent": self._user_agent,
+            # Names the product and version on every request, REST or GraphQL.
+            CLIENT_HEADER: f"{CLIENT_NAME}/{SDK_VERSION}",
         }
 
     def _rate_limit(self) -> None:
@@ -274,30 +278,52 @@ class CubePathClient:
     def delete(self, path: str, *, params: dict[str, Any] | None = None) -> Any:
         return self.request("DELETE", path, params=params)
 
-    def graphql(self, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+    # extensions.code of a GraphQL error -> the HTTP status the REST route answered for the same failure.
+    _GRAPHQL_STATUS = {
+        "UNAUTHENTICATED": 401,
+        "FORBIDDEN": 403,
+        "NOT_FOUND": 404,
+        "BAD_USER_INPUT": 400,
+        "QUERY_TOO_COMPLEX": 400,
+        "RATE_LIMITED": 429,
+        "METRICS_UNAVAILABLE": 503,
+        "INTERNAL_ERROR": 500,
+    }
+
+    @classmethod
+    def _graphql_error(cls, errors: list[dict[str, Any]]) -> APIError:
+        """The :class:`APIError` of the errors of a GraphQL answer; the first one with a known code decides."""
+        first = next((e for e in errors if (e.get("extensions") or {}).get("code") in cls._GRAPHQL_STATUS), errors[0])
+        extensions = first.get("extensions") or {}
+        status = cls._GRAPHQL_STATUS.get(str(extensions.get("code")), 400)
+        retry_after: int | None = None
+        retry_ms = extensions.get("retryAfterMs")
+        if status == 429 and isinstance(retry_ms, (int, float)) and retry_ms > 0:
+            retry_after = -(-int(retry_ms) // 1000)  # seconds, rounded up
+        return APIError(
+            status,
+            "GraphQL error",
+            "; ".join(str(e.get("message", "")) for e in errors),
+            retry_after=retry_after,
+        )
+
+    def graphql(self, query: str, variables: dict[str, Any] | None = None, *, partial: bool = False) -> dict[str, Any]:
         """Run a query against POST /graphql and return its ``data``.
 
-        Metrics (baremetal, NAT gateways...) are only served through GraphQL. A GraphQL error
-        is raised as an :class:`APIError`; ``NOT_FOUND`` maps to 404.
+        Same HTTP client, token, rate limit, retries and ``X-CubePath-Client`` header as the REST calls.
+        A GraphQL error is raised as an :class:`APIError` whose status follows ``extensions.code``:
+        UNAUTHENTICATED 401, FORBIDDEN 403, NOT_FOUND 404, BAD_USER_INPUT and QUERY_TOO_COMPLEX 400,
+        RATE_LIMITED 429 (``retry_after`` from ``retryAfterMs``), METRICS_UNAVAILABLE 503, INTERNAL_ERROR 500.
+        With ``partial=True`` the errors are ignored when the answer carries data (fields that failed are null).
         """
         body: dict[str, Any] = {"query": query}
         if variables:
             body["variables"] = variables
         result: dict[str, Any] = self.post("/graphql", json=body) or {}
         errors = result.get("errors") or []
-        if errors:
-            codes = {(e.get("extensions") or {}).get("code") for e in errors}
-            status = (
-                404
-                if "NOT_FOUND" in codes
-                else 403
-                if "FORBIDDEN" in codes
-                else 401
-                if "UNAUTHENTICATED" in codes
-                else 400
-            )
-            raise APIError(status, "GraphQL error", "; ".join(str(e.get("message", "")) for e in errors))
         data: dict[str, Any] = result.get("data") or {}
+        if errors and not (partial and data):
+            raise self._graphql_error(errors)
         return data
 
     def get_raw(self, path: str, *, params: dict[str, Any] | None = None) -> bytes:

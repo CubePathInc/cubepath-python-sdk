@@ -22,6 +22,7 @@ from cubepath.models.kubernetes import (
     UpdateKubernetesClusterRequest,
     UpdateNodePoolRequest,
 )
+from cubepath.services import _graphql as _gql
 
 if TYPE_CHECKING:
     from cubepath.client import CubePathClient
@@ -111,17 +112,15 @@ class KubernetesService:
 
     def get_metrics(self, cluster_uuid: str, time_range: str = "1h") -> KubernetesMetrics:
         """Ready nodes, pending and failed pods and API latency. time_range: 1h, 3h, 6h, 12h, 24h, 3d, 7d or 30d."""
-        data: dict[str, Any] = self._client.get(
-            f"/kubernetes/{cluster_uuid}/metrics", params={"time_range": time_range}
-        )
-        return KubernetesMetrics.from_dict(data)
+        variables = _gql.k8s_variables(cluster_uuid, time_range)
+        data = self._client.graphql(_gql.K8S_METRICS_DOCUMENT, variables)
+        return KubernetesMetrics.from_dict(_gql.shape_k8s_metrics(data, cluster_uuid))
 
     def get_node_metrics(self, cluster_uuid: str, node_name: str, time_range: str = "1h") -> KubernetesMetrics:
         """Readiness, kubelet CPU and memory and the usage of the node's server (vps_* series)."""
-        data: dict[str, Any] = self._client.get(
-            f"/kubernetes/{cluster_uuid}/nodes/{node_name}/metrics", params={"time_range": time_range}
-        )
-        return KubernetesMetrics.from_dict(data)
+        variables = _gql.k8s_variables(cluster_uuid, time_range)
+        data = self._client.graphql(_gql.K8S_NODE_METRICS_DOCUMENT, variables)
+        return KubernetesMetrics.from_dict(_gql.shape_k8s_node_metrics(data, cluster_uuid, node_name))
 
     def list_load_balancers(self, cluster_uuid: str) -> builtins.list[KubernetesLB]:
         data = self._client.get(f"/kubernetes/{cluster_uuid}/loadbalancers")

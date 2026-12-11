@@ -24,6 +24,7 @@ from cubepath.models.cdn import (
     UpdateCDNRuleRequest,
     UpdateCDNZoneRequest,
 )
+from cubepath.services import _graphql as _gql
 
 if TYPE_CHECKING:
     from cubepath.client import CubePathClient
@@ -132,10 +133,17 @@ class CDNService:
     # ── Metrics ──────────────────────────────────────────────────
 
     def get_metrics(self, zone_uuid: str, metric_type: str, params: CDNMetricsParams | None = None) -> Any:
-        return self._client.get(
-            f"/cdn/zones/{zone_uuid}/metrics/{metric_type}",
-            params=params.to_params() if params else None,
-        )
+        """One metrics route of the zone, served through GraphQL; the answer has the shape the REST route had.
+
+        ``metric_type`` is one of ``_graphql.METRICS`` (summary, requests, bandwidth, cache, status-codes,
+        status-series, top-urls, top-countries, top-asn, top-user-agents, top-ja4, top-ips, top-referers,
+        top-cached-urls, top-uncached-urls, blocked, latency, latency-timeseries, origin, origin-servers,
+        origin-timeseries, pops, file-extensions). ``domain`` and the ``from``/``to`` window (but for the summary) are
+        not in the answer: GraphQL does not carry them.
+        """
+        metric, document, variables, ctx, region = _gql.metric_request(zone_uuid, metric_type, params)
+        data = self._client.graphql(document, variables)
+        return _gql.shape_metric(metric, data, ctx, region=region)
 
     def get_metrics_summary(self, zone_uuid: str, params: CDNMetricsParams | None = None) -> Any:
         """Totals: requests, bandwidth, cache hit rate and error rate."""
@@ -202,21 +210,21 @@ class CDNService:
         self, zone_uuid: str, by: str, params: CDNSecurityAnalyticsParams | None = None
     ) -> CDNSecurityTopResponse:
         """Security events of the zone ranked by one dimension (see SECURITY_ANALYTICS_BY)."""
-        query: dict[str, Any] = {"by": by}
-        if params:
-            query.update(params.to_params())
-        data: dict[str, Any] = self._client.get(f"/cdn/zones/{zone_uuid}/security-analytics", params=query)
-        return CDNSecurityTopResponse.from_dict(data)
+        document, variables, ctx = _gql.security_top_request(zone_uuid, by, params)
+        data = self._client.graphql(document, variables)
+        rules: list[tuple[str, str]] | None = None
+        if by == "rule":
+            # GraphQL labels a rule with the name the edge gave it; REST showed the name of the rule of the zone.
+            rules = [(r.uuid, r.name) for r in [*self.list_rules(zone_uuid), *self.list_waf_rules(zone_uuid)]]
+        return CDNSecurityTopResponse.from_dict(_gql.shape_security_top(data, ctx, rules))
 
     def security_timeline(
         self, zone_uuid: str, params: CDNSecurityTimelineParams | None = None
     ) -> list[CDNSecurityTimelinePoint]:
         """Security events of the zone over time."""
-        data: list[dict[str, Any]] = self._client.get(
-            f"/cdn/zones/{zone_uuid}/security-analytics/timeline",
-            params=params.to_params() if params else None,
-        )
-        return [CDNSecurityTimelinePoint.from_dict(p) for p in data]
+        document, variables = _gql.timeline_request(zone_uuid, params)
+        data = self._client.graphql(document, variables)
+        return [CDNSecurityTimelinePoint.from_dict(p) for p in _gql.shape_timeline(data)]
 
     # ── Actions ──────────────────────────────────────────────────
 

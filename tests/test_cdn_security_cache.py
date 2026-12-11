@@ -104,54 +104,59 @@ def test_update_zone_sends_bot_protection_and_security_only_when_set() -> None:
 def test_security_analytics_and_timeline() -> None:
     client, calls = make_client(
         {
-            "zone_uuid": "z1",
-            "domain": "d",
-            "period_minutes": 60,
-            "by": "ja4",
-            "retention_days": 30,
-            "visitor_data_visible": True,
-            "data": [
-                {
-                    "key": "k",
-                    "label": "l",
-                    "events": 10,
-                    "blocked": 4,
-                    "challenged": 3,
-                    "monitored": 2,
-                    "rate_limited": 1,
-                }
-            ],
+            "data": {
+                "cdnSecurityTop": [
+                    {
+                        "key": "k",
+                        "label": "l",
+                        "events": 10,
+                        "blocked": 4,
+                        "challenged": 3,
+                        "monitored": 2,
+                        "rateLimited": 1,
+                    }
+                ]
+            }
         }
     )
     r = client.cdn.security_analytics("z1", "ja4", CDNSecurityAnalyticsParams(minutes=60, action="monitored", limit=10))
-    q = dict(calls[0].url.params)
-    assert calls[0].url.path == "/cdn/zones/z1/security-analytics"
-    assert q == {"by": "ja4", "minutes": "60", "action": "monitored", "limit": "10"}
-    assert r.data[0].monitored == 2 and r.data[0].rate_limited == 1 and r.retention_days == 30
+    sent = json.loads(calls[0].content)
+    assert calls[0].url.path == "/graphql"
+    assert sent["variables"] == {
+        "zoneUuid": "z1",
+        "minutes": 60,
+        "by": "JA4",
+        "limit": 10,
+        "filter": {"actions": ["monitored"]},
+    }
+    assert "cdnSecurityTop(" in sent["query"]
+    assert r.zone_uuid == "z1" and r.by == "ja4" and r.period_minutes == 60
+    assert r.data[0].monitored == 2 and r.data[0].rate_limited == 1
 
     client, calls = make_client(
-        [{"ts": "2026-12-03T10:00:00Z", "blocked": 1, "challenged": 2, "monitored": 3, "rate_limited": 4}]
+        {
+            "data": {
+                "cdnSecurityTimeline": [
+                    {"ts": 1796292000, "blocked": 1, "challenged": 2, "monitored": 3, "rateLimited": 4}
+                ]
+            }
+        }
     )
     pts = client.cdn.security_timeline("z1", CDNSecurityTimelineParams(minutes=60, bucket=300))
-    assert calls[0].url.path == "/cdn/zones/z1/security-analytics/timeline"
-    assert dict(calls[0].url.params) == {"minutes": "60", "bucket": "300"}
-    assert pts[0].challenged == 2
+    assert calls[0].url.path == "/graphql"
+    assert json.loads(calls[0].content)["variables"] == {"zoneUuid": "z1", "minutes": 60, "bucketSeconds": 300}
+    assert pts[0].challenged == 2 and pts[0].ts == "2026-12-03T10:00:00Z"
 
 
 def test_top_ja4() -> None:
     client, calls = make_client(
-        {
-            "zone_uuid": "z1",
-            "domain": "d",
-            "period_minutes": 60,
-            "data": [{"ja4": "t13d1516h2_8daaf6152771_02713d6af862", "requests": 7, "user_agent_sample": "curl"}],
-        }
+        {"data": {"cdnTopJa4": [{"ja4": "t13d1516h2_8daaf6152771_02713d6af862", "requests": 7, "userAgent": "curl"}]}}
     )
     from cubepath.models import CDNMetricsParams
 
     r = client.cdn.get_metrics_top_ja4("z1", CDNMetricsParams(minutes=30, limit=5))
-    assert calls[0].url.path == "/cdn/zones/z1/metrics/top-ja4"
-    assert dict(calls[0].url.params) == {"minutes": "30", "limit": "5"}
+    assert calls[0].url.path == "/graphql"
+    assert json.loads(calls[0].content)["variables"] == {"zoneUuid": "z1", "minutes": 30, "limit": 5}
     assert r.data[0].requests == 7 and r.data[0].user_agent_sample == "curl"
 
 

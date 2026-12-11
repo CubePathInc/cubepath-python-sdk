@@ -115,18 +115,36 @@ def test_access_keys() -> None:
 def test_usage() -> None:
     client, calls = make_client(
         {
-            "GET /object-storage/usage": {
-                "period": "2026-09",
-                "tiers": [{"tier": TIER, "cost": 1.5, "free_tier": {"requests": {"included": 20000, "used": 10}}}],
-                "buckets": [{"uuid": "b1", "cost": 1.5}],
-                "available_months": ["2026-09"],
+            "POST /graphql": {
+                "data": {
+                    "objectStorageUsage": {
+                        "period": "2026-09",
+                        "since": 1788220800,
+                        "until": 1790812800,
+                        "metricsAvailable": True,
+                        "totalCost": 1.5,
+                        "projectedCost": 1.5,
+                        "tiers": [
+                            {
+                                "tier": TIER,
+                                "cost": 1.5,
+                                "freeTier": {"requests": {"included": 20000, "used": 10}},
+                            }
+                        ],
+                        "buckets": [
+                            {"uuid": "b1", "cost": 1.5, "projectId": "7", "tags": [{"key": "env", "value": "x"}]}
+                        ],
+                        "availableMonths": ["2026-09"],
+                    }
+                }
             }
         }
     )
-    usage = client.object_storage.get_usage(period="2026-09")
+    usage = client.object_storage.get_usage(period="2026-09", project_id=7)
     assert usage.tiers[0].free_tier["requests"].used == 10
     assert usage.buckets[0].cost == 1.5 and usage.available_months == ["2026-09"]
-    assert calls[0].url.params == httpx.QueryParams({"period": "2026-09"})
+    assert usage.since == "2026-09-01T00:00:00"
+    assert body(calls[0])["variables"] == {"period": "2026-09", "projectId": "7", "tier": None, "tag": None}
 
 
 def test_cdn_bucket_origin_sends_only_allowed_fields() -> None:

@@ -51,11 +51,29 @@ def test_event_routes() -> None:
                 "destination": DEST,
                 "signing_secret": "whsec_y",
             },
-            "GET /object-storage/event-destinations/d1/deliveries": {
-                "deliveries": [
-                    {"ts_ms": 1790964001250, "bucket_name": "photos", "status": "failed", "http_status": 500}
-                ],
-                "next_before": 1790964001250,
+            "POST /graphql": {
+                "data": {
+                    "objectStorageEventDeliveries": {
+                        "available": True,
+                        "deliveries": [
+                            {
+                                "tsMs": 1790964001250,
+                                "eventId": "e1",
+                                "deliveryId": "x1",
+                                "eventType": "s3:ObjectCreated:Put",
+                                "bucketUuid": "b1",
+                                "ruleUuid": "r1",
+                                "objectKey": "a",
+                                "attempt": 1,
+                                "status": "FAILED",
+                                "httpStatus": 500,
+                                "latencyMs": 3,
+                                "error": "",
+                            }
+                        ],
+                    },
+                    "b0": {"name": "photos"},
+                }
             },
             "POST /object-storage/buckets/b1/event-rules": {
                 "uuid": "r1",
@@ -76,9 +94,10 @@ def test_event_routes() -> None:
     os.update_event_destination("d1", UpdateObjectStorageEventDestinationRequest(enabled=False))
     assert os.rotate_event_destination_secret("d1").signing_secret == "whsec_y"
     os.test_event_destination("d1")
-    page = os.list_event_deliveries("d1", status="failed", limit=10, before=1790964001251)
+    page = os.list_event_deliveries("d1", status="failed", limit=1, before=1790964001251)
     assert page.next_before == 1790964001250 and page.deliveries[0].bucket_name == "photos"
     assert page.deliveries[0].http_status == 500 and page.deliveries[0].error == ""
+    assert page.deliveries[0].status == "failed" and page.deliveries[0].ts == "2026-10-02T18:00:01.250"
     os.delete_event_destination("d1")
     os.list_event_rules("b1")
     rule = os.create_event_rule(
@@ -95,7 +114,8 @@ def test_event_routes() -> None:
         "PATCH /object-storage/event-destinations/d1",
         "POST /object-storage/event-destinations/d1/rotate-secret",
         "POST /object-storage/event-destinations/d1/test",
-        "GET /object-storage/event-destinations/d1/deliveries",
+        "POST /graphql",
+        "POST /graphql",
         "DELETE /object-storage/event-destinations/d1",
         "GET /object-storage/buckets/b1/event-rules",
         "POST /object-storage/buckets/b1/event-rules",
@@ -104,8 +124,14 @@ def test_event_routes() -> None:
     ]
     assert json.loads(calls[0].content) == {"name": "hook", "type": "webhook", "url": "https://example.com/h"}
     assert json.loads(calls[3].content) == {"enabled": False}
-    assert calls[6].url.params == httpx.QueryParams({"status": "failed", "limit": "10", "before": "1790964001251"})
-    assert json.loads(calls[9].content) == {
+    assert json.loads(calls[6].content)["variables"] == {
+        "destinationUuid": "d1",
+        "status": "FAILED",
+        "limit": 1,
+        "before": 1790964001251,
+    }
+    assert json.loads(calls[7].content)["variables"] == {"u0": "b1"}
+    assert json.loads(calls[10].content) == {
         "name": "r",
         "destination_uuid": "d1",
         "events": ["object.created"],

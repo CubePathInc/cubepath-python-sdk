@@ -117,6 +117,38 @@ except APIError as e:
         print(f"API error: {e}")
 ```
 
+## GraphQL
+
+Reads of statistics are served by `POST /graphql`, with the same HTTP client, API token, rate limit and retries as the
+REST calls. Methods, parameters and return values are the ones of the REST routes they replace: the SDK builds the
+query, sends it and gives the answer back in the shape REST had (snake_case keys, REST timestamps and units).
+
+Served through GraphQL: `client.cdn` `get_metrics` and every `get_metrics_*`, `security_analytics`, `security_timeline`;
+`client.ddos_mitigation` `capture_traffic` and `get_traffic_stats`; `client.object_storage` `get_usage` and
+`list_event_deliveries`; `client.kubernetes` `get_metrics` and `get_node_metrics`. Anything else (and your own queries)
+goes through `client.graphql(query, variables)`.
+
+Every request, REST or GraphQL, carries `X-CubePath-Client: cubepath-python-sdk/<version>` and the SDK user agent.
+
+A GraphQL error is raised as an `APIError` whose status follows `extensions.code`: `UNAUTHENTICATED` 401, `FORBIDDEN`
+403, `NOT_FOUND` 404, `BAD_USER_INPUT` and `QUERY_TOO_COMPLEX` 400, `RATE_LIMITED` 429 (`retry_after` in seconds),
+`METRICS_UNAVAILABLE` 503, `INTERNAL_ERROR` 500. There is no fallback to the REST route.
+
+What the answers do not have, because GraphQL does not carry it:
+
+- `get_metrics`: no `domain` and no `from`/`to` (the summary keeps them). `metric_type` is one of summary, requests,
+  bandwidth, cache, status-codes, status-series, top-urls, top-countries, top-asn, top-user-agents, top-ja4, top-ips,
+  top-referers, top-cached-urls, top-uncached-urls, blocked, latency, latency-timeseries, origin, origin-servers,
+  origin-timeseries, pops and file-extensions; another one is a 404 `APIError` (waf and waf/events are not served by
+  this SDK).
+- `get_metrics("...", "origin-servers")`: `origin_uuid`, `origin_name`, `enabled`, `is_backup`, `priority`, `weight`
+  and `health_*` are `None` (REST joined them from the origins of the zone).
+- `security_analytics`: `domain`, `retention_days` and `visitor_data_visible` are empty; an unknown `rule_uuid` is no
+  longer a 404, it matches nothing. With `by="rule"` the SDK reads the rules of the zone to give each row its name.
+- `capture_traffic`: `limit` above 20000 is refused by the server.
+- `list_event_deliveries`: `bucket_name` comes from one more GraphQL read.
+- `kubernetes.get_node_metrics`: `cpu_m` is the usage ratio of GraphQL times the allocatable millicores.
+
 ## Requirements
 
 - Python >= 3.10

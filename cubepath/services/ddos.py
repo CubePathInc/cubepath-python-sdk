@@ -18,6 +18,7 @@ from cubepath.models.ddos import (
     DDoSTrafficStatsRequest,
     UpdateDDoSProtectionProfileRequest,
 )
+from cubepath.services import _graphql as _gql
 
 if TYPE_CHECKING:
     from cubepath.client import CubePathClient
@@ -180,9 +181,11 @@ class DDoSMitigationService:
 
     def capture_traffic(self, req: DDoSTrafficCaptureRequest) -> DDoSTrafficCapture:
         """Sampled packets sent to one of your Premium IPs, with the action the scrubbers took."""
-        data: dict[str, Any] = self._client.post("/ddos-mitigation/traffic-capture", json=req.to_dict())
-        return DDoSTrafficCapture.from_dict(data)
+        variables, ctx = _gql.capture_request(req)
+        data = self._client.graphql(_gql.CAPTURE_DOCUMENT, variables)
+        return DDoSTrafficCapture.from_dict(_gql.shape_capture(data, ctx))
 
     def get_traffic_stats(self, req: DDoSTrafficStatsRequest) -> DDoSTrafficStats:
-        data: dict[str, Any] = self._client.post("/ddos-mitigation/traffic-capture/stats", json=req.to_dict())
-        return DDoSTrafficStats.from_dict(data)
+        variables, ctx = _gql.stats_request(req)
+        data = self._client.graphql(_gql.STATS_DOCUMENT, variables)
+        return DDoSTrafficStats.from_dict(_gql.shape_stats(data, ctx))
