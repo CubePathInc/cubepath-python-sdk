@@ -942,6 +942,8 @@ def shape_stats(data: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     def rate(value: float, per: int = 1) -> float:
         return round(value * per / seconds, 2)
 
+    # Without the edge counters REST gave null totals, not what the scrubber alone adds up to.
+    has_edge = stats["edge"] is not None
     buckets = []
     for b in stats["buckets"]:
         s = scrubber.get(b["ts"], {})
@@ -957,10 +959,10 @@ def shape_stats(data: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
                 "drop_pps": rate(drop_count),
                 "pass_bps": rate(b["passBytes"], 8),
                 "drop_bps": rate(drop_bytes, 8),
-                "total_count": b["totalCount"],
-                "total_bytes": b["totalBytes"],
-                "total_pps": rate(b["totalCount"]),
-                "total_bps": rate(b["totalBytes"], 8),
+                "total_count": b["totalCount"] if has_edge else None,
+                "total_bytes": b["totalBytes"] if has_edge else None,
+                "total_pps": rate(b["totalCount"]) if has_edge else None,
+                "total_bps": rate(b["totalBytes"], 8) if has_edge else None,
                 "dropped_count": b["droppedCount"],
                 "dropped_bytes": b["droppedBytes"],
                 "dropped_pps": rate(b["droppedCount"]),
@@ -971,7 +973,7 @@ def shape_stats(data: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         **ctx,
         "total_pass": sum(b["pass_count"] for b in buckets),
         "total_drop": sum(b["drop_count"] for b in buckets),
-        "total_packets": sum(b["total_count"] for b in buckets),
+        "total_packets": sum(b["total_count"] for b in buckets) if has_edge else None,
         "dropped_packets": sum(b["dropped_count"] for b in buckets),
         "edge_available": stats["edge"] is not None,
         "buckets": buckets,

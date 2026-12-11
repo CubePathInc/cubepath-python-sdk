@@ -478,3 +478,18 @@ def test_origin_latencies_are_null_when_no_attempt_was_answered() -> None:
     data = gql._origin_series(series, ctx)["data"]
     assert data[0]["response_time_p50_ms"] is None and data[0]["response_time_p99_ms"] is None
     assert data[1]["response_time_p50_ms"] == 3.46
+
+
+def test_ddos_totals_are_null_without_the_edge_counters() -> None:
+    bucket = {"ts": 1796115600, "passCount": 10, "passBytes": 100, "totalCount": 0, "totalBytes": 0,
+              "droppedCount": 0, "droppedBytes": 0}  # fmt: skip
+    data = {"ddosTrafficStats": {"intervalSeconds": 60, "scrubber": [], "edge": None, "buckets": [bucket]}}
+    out = gql.shape_stats(data, {})
+    assert out["edge_available"] is False and out["total_packets"] is None
+    b = out["buckets"][0]
+    for key in ("total_count", "total_bytes", "total_pps", "total_bps"):
+        assert b[key] is None
+    assert b["pass_count"] == 10
+    data["ddosTrafficStats"]["edge"] = []
+    out = gql.shape_stats(data, {})
+    assert out["total_packets"] == 0 and out["buckets"][0]["total_pps"] == 0.0
