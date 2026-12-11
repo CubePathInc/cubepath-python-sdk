@@ -14,6 +14,7 @@ from cubepath.models import (
     CDNSecurityTimelineParams,
     DDoSTrafficStatsRequest,
 )
+from cubepath.services import _graphql as gql
 
 ZONE = "3f0c9b1e-5a6d-4c7e-9f21-0a1b2c3d4e5f"
 
@@ -431,3 +432,49 @@ def test_usage_when_the_metrics_did_not_answer_keeps_the_nulls() -> None:
     result = client.object_storage.get_usage()
     assert result.metrics_available is False and result.buckets[0].storage_gib_hours is None
     assert sent(calls[0])["variables"] == {"period": None, "projectId": None, "tier": None, "tag": None}
+
+
+ORIGIN_ROW = {
+    "originRequests": 5,
+    "answered": 0,
+    "failed": 5,
+    "status2xx": 0,
+    "status3xx": 0,
+    "status4xx": 0,
+    "status5xx": 0,
+    "bytesRead": 0,
+    "p50Ms": 0.0,
+    "p95Ms": 0.0,
+    "p99Ms": 0.0,
+    "totalP95Ms": 0.0,
+    "edgeIncluded": False,
+    "edgeRequests": 0,
+    "edgeBytes": 0,
+}
+
+
+def test_origin_latencies_are_null_when_no_attempt_was_answered() -> None:
+    ctx: dict[str, Any] = {"zone_uuid": ZONE, "interval_seconds": 60}
+    out = gql._origin(ORIGIN_ROW, {})
+    for key in ("response_time_p50_ms", "response_time_p95_ms", "response_time_p99_ms", "total_time_p95_ms"):
+        assert out[key] is None
+    answered = {**ORIGIN_ROW, "answered": 2, "p50Ms": 1.234, "totalP95Ms": 9.876}
+    out = gql._origin(answered, {})
+    assert out["response_time_p50_ms"] == 1.23 and out["total_time_p95_ms"] == 9.88
+
+    server = {"server": "s", "originRequests": 5, "answered": 0, "failed": 5, "status4xx": 0, "status5xx": 0,
+              "bytesRead": 0, "p50Ms": 0.0, "p95Ms": 0.0, "totalP95Ms": 0.0, "lastSeenMs": 0}  # fmt: skip
+    row = gql._origin_servers([server], {})["data"][0]
+    assert row["response_time_p50_ms"] is None and row["total_time_p95_ms"] is None
+    row = gql._origin_servers([{**server, "answered": 1, "p50Ms": 2.0}], {})["data"][0]
+    assert row["response_time_p50_ms"] == 2.0
+
+    series = [
+        {"ts": 1796115600, "originRequests": 1, "answered": 0, "failed": 1, "status5xx": 0,
+         "p50Ms": 0.0, "p95Ms": 0.0, "p99Ms": 0.0},
+        {"ts": 1796115660, "originRequests": 1, "answered": 1, "failed": 0, "status5xx": 0,
+         "p50Ms": 3.456, "p95Ms": 4.0, "p99Ms": 5.0},
+    ]  # fmt: skip
+    data = gql._origin_series(series, ctx)["data"]
+    assert data[0]["response_time_p50_ms"] is None and data[0]["response_time_p99_ms"] is None
+    assert data[1]["response_time_p50_ms"] == 3.46

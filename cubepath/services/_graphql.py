@@ -286,6 +286,11 @@ def _offload(origin: int, edge: int) -> float | None:
     return round(min(max(100 - origin * 100 / edge, 0), 100), 1) if edge else None
 
 
+def _ms(row: Any, key: str) -> float | None:
+    """A time in ms; None when no attempt got an answer (0 ms would be a lie), as REST did."""
+    return round(float(row[key]), 2) if row["answered"] else None
+
+
 def _origin(row: Any, ctx: dict[str, Any]) -> dict[str, Any]:
     requests = row["originRequests"]
     errors = row["failed"] + row["status5xx"]
@@ -301,10 +306,10 @@ def _origin(row: Any, ctx: dict[str, Any]) -> dict[str, Any]:
         "status_5xx": row["status5xx"],
         "error_rate": round(errors * 100 / requests, 2) if requests else 0.0,
         "bytes_from_origin": row["bytesRead"],
-        "response_time_p50_ms": row["p50Ms"],
-        "response_time_p95_ms": row["p95Ms"],
-        "response_time_p99_ms": row["p99Ms"],
-        "total_time_p95_ms": row["totalP95Ms"],
+        "response_time_p50_ms": _ms(row, "p50Ms"),
+        "response_time_p95_ms": _ms(row, "p95Ms"),
+        "response_time_p99_ms": _ms(row, "p99Ms"),
+        "total_time_p95_ms": _ms(row, "totalP95Ms"),
         "edge_requests": row["edgeRequests"] if edge else None,
         "edge_bytes_sent": row["edgeBytes"] if edge else None,
         "offload_requests_pct": _offload(requests, row["edgeRequests"]) if edge else None,
@@ -338,9 +343,9 @@ def _origin_servers(rows: Any, ctx: dict[str, Any]) -> dict[str, Any]:
                 "status_5xx": errors_5xx,
                 "error_rate": round((failed + errors_5xx) * 100 / requests, 2) if requests else 0.0,
                 "bytes_from_origin": r["bytesRead"],
-                "response_time_p50_ms": r["p50Ms"],
-                "response_time_p95_ms": r["p95Ms"],
-                "total_time_p95_ms": r["totalP95Ms"],
+                "response_time_p50_ms": _ms(r, "p50Ms"),
+                "response_time_p95_ms": _ms(r, "p95Ms"),
+                "total_time_p95_ms": _ms(r, "totalP95Ms"),
                 "last_seen": _z_time(last_seen // 1000) if last_seen else None,
             }
         )
@@ -348,19 +353,19 @@ def _origin_servers(rows: Any, ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 def _origin_series(rows: Any, ctx: dict[str, Any]) -> dict[str, Any]:
-    renames = {
-        "originRequests": "origin_requests",
-        "failed": "failed",
-        "status5xx": "status_5xx",
-        "p50Ms": "response_time_p50_ms",
-        "p95Ms": "response_time_p95_ms",
-        "p99Ms": "response_time_p99_ms",
-    }
-    return {
-        "zone_uuid": ctx["zone_uuid"],
-        "interval_seconds": ctx["interval_seconds"],
-        "data": _series_rows(rows, renames),
-    }
+    data = [
+        {
+            "timestamp": _sql_time(r["ts"]),
+            "origin_requests": r["originRequests"],
+            "failed": r["failed"],
+            "status_5xx": r["status5xx"],
+            "response_time_p50_ms": _ms(r, "p50Ms"),
+            "response_time_p95_ms": _ms(r, "p95Ms"),
+            "response_time_p99_ms": _ms(r, "p99Ms"),
+        }
+        for r in rows
+    ]
+    return {"zone_uuid": ctx["zone_uuid"], "interval_seconds": ctx["interval_seconds"], "data": data}
 
 
 def _top(renames: dict[str, str]) -> Callable[[Any, dict[str, Any]], dict[str, Any]]:
