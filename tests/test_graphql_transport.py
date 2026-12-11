@@ -414,7 +414,9 @@ def test_ddos_window_ends_at_the_exact_instant() -> None:
         }  # fmt: skip
 
     # before the start, at the start, inside, at the end, past the end
-    rows = [packet(us) for us in (1796115600499999, 1796115600500000, 1796115630000000, 1796115660250000, 1796115660250001)]
+    rows = [
+        packet(us) for us in (1796115600499999, 1796115600500000, 1796115630000000, 1796115660250000, 1796115660250001)
+    ]
     client, calls = make_client({"data": {"ddosTrafficCapture": rows}})
     result = client.ddos_mitigation.capture_traffic(
         DDoSTrafficCaptureRequest("2026-12-01T09:00:00.5Z", "2026-12-01T09:01:00.25Z", "192.0.2.1")
@@ -423,8 +425,12 @@ def test_ddos_window_ends_at_the_exact_instant() -> None:
     assert flt["startTime"] == 1796115600 and flt["endTime"] == 1796115661
     assert result.total_logs == 3 and len(result.logs) == 3
 
-    client, calls = make_client({"data": {"ddosTrafficStats": {"intervalSeconds": 60, "scrubber": [], "edge": [], "buckets": []}}})
-    client.ddos_mitigation.get_traffic_stats(DDoSTrafficStatsRequest("2026-12-01T09:00:00.5Z", "2026-12-01T09:01:00.25Z"))
+    client, calls = make_client(
+        {"data": {"ddosTrafficStats": {"intervalSeconds": 60, "scrubber": [], "edge": [], "buckets": []}}}
+    )
+    client.ddos_mitigation.get_traffic_stats(
+        DDoSTrafficStatsRequest("2026-12-01T09:00:00.5Z", "2026-12-01T09:01:00.25Z")
+    )
     flt = sent(calls[0])["variables"]["filter"]
     assert flt["startTime"] == 1796115600 and flt["endTime"] == 1796115661
 
