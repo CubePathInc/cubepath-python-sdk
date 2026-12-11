@@ -458,6 +458,7 @@ class ManagedDatabaseConfigUpdateResponse:
 class ManagedDatabaseMetrics:
     start: int = 0
     end: int = 0
+    step: int = 0
     metrics: dict[str, list[list[float]]] = field(default_factory=dict)
     """Series name to [unix_timestamp, value] points."""
 

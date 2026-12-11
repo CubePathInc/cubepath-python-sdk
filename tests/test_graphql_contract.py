@@ -20,6 +20,7 @@ import httpx
 import pytest
 
 from cubepath import CubePathClient
+from cubepath.exceptions import APIError
 from cubepath.models import (
     CDNMetricsParams,
     CDNSecurityAnalyticsParams,
@@ -32,6 +33,7 @@ from cubepath.models import (
     DDoSTrafficStats,
     DDoSTrafficStatsRequest,
     KubernetesMetrics,
+    ManagedDatabaseMetrics,
     ObjectStorageEventDeliveries,
     ObjectStorageUsage,
 )
@@ -164,6 +166,13 @@ def k8s_node_metrics(client: CubePathClient, req: dict[str, Any]) -> Any:
     return client.kubernetes.get_node_metrics(parts[2], parts[4], req["query"]["time_range"])
 
 
+def mdb_metrics(client: CubePathClient, req: dict[str, Any]) -> Any:
+    q = req["query"]
+    return client.managed_databases.get_metrics(
+        req["path"].split("/")[2], metrics=q["metrics"].split(","), time_range=q["time_range"]
+    )
+
+
 def deliveries(client: CubePathClient, req: dict[str, Any]) -> Any:
     return client.object_storage.list_event_deliveries(req["path"].split("/")[3], limit=req["query"]["limit"])
 
@@ -184,6 +193,7 @@ CALLS: dict[str, Call] = {
     "ddos-traffic-stats": stats,
     "kubernetes-metrics": k8s_metrics,
     "kubernetes-node-metrics": k8s_node_metrics,
+    "managed-database-metrics": mdb_metrics,
     "object-storage-event-deliveries": deliveries,
     "object-storage-usage": usage,
 }
@@ -197,6 +207,7 @@ MODELS: dict[str, Callable[[Any], Any]] = {
     "ddos-traffic-stats": DDoSTrafficStats.from_dict,
     "kubernetes-metrics": KubernetesMetrics.from_dict,
     "kubernetes-node-metrics": KubernetesMetrics.from_dict,
+    "managed-database-metrics": ManagedDatabaseMetrics.from_dict,
     "object-storage-event-deliveries": ObjectStorageEventDeliveries.from_dict,
     "object-storage-usage": ObjectStorageUsage.from_dict,
 }
@@ -242,7 +253,7 @@ def fixture_call(route: str) -> tuple[Any, Recorder]:
 
 
 def test_the_fixtures_of_this_sdk_are_all_covered() -> None:
-    assert len(IDS) == 32
+    assert len(IDS) == 33
     assert set(CALLS) <= set(IDS)
     assert {"cdn-metrics-summary", "cdn-metrics-bandwidth-region", "cdn-metrics-bandwidth-time"} <= set(IDS)
     assert set(DIFFERENCES) <= set(IDS)
@@ -316,3 +327,47 @@ def test_node_metrics() -> None:
     assert set(result.metrics) == {"ready", "cpu_m", "mem_bytes", "vps_cpu_usage"}
     assert [p[1] for p in result.metrics["cpu_m"]] == [400.0, 500.0, 450.0]
     assert result.metrics["vps_cpu_usage"][0] == [1796116800, 0.21]
+
+
+def test_managed_database_metrics_variables_and_errors() -> None:
+    answer = {
+        "data": {
+            "managedDatabase": {
+                "metrics": {
+                    "start": 1,
+                    "end": 2,
+                    "step": 30,
+                    "series": [
+                        {"name": "up", "unit": "RATIO", "points": []},
+                        {"name": "cpu", "unit": "RATIO", "points": [{"ts": 1, "value": 0.5}]},
+                    ],
+                }
+            }
+        }
+    }
+    client, rec = client_for([answer, answer])
+    result = client.managed_databases.get_metrics("m1")
+    assert result == ManagedDatabaseMetrics(start=1, end=2, step=30, metrics={"up": [], "cpu": [[1, 0.5]]})
+    client.managed_databases.get_metrics("m1", metrics=["cpu"], time_range="7d")
+    assert rec.sent[0]["variables"] == {"uuid": "m1", "range": "H1"}
+    assert rec.sent[1]["variables"] == {"uuid": "m1", "range": "D7", "metrics": ["cpu"]}
+
+    # A range GraphQL has no enum for is refused before any request, and there is no REST fallback.
+    client, rec = client_for([])
+    with pytest.raises(APIError) as bad:
+        client.managed_databases.get_metrics("m1", time_range="2h")
+    assert bad.value.status_code == 400 and rec.requests == []
+
+    client, _ = client_for([{"data": {"managedDatabase": None}}])
+    with pytest.raises(APIError) as missing:
+        client.managed_databases.get_metrics("m1")
+    assert missing.value.status_code == 404
+
+    def failure(code: str) -> dict[str, Any]:
+        return {"data": None, "errors": [{"message": "x", "extensions": {"code": code}}]}
+
+    for code, status in (("BAD_USER_INPUT", 400), ("METRICS_UNAVAILABLE", 503)):
+        client, _ = client_for([failure(code)])
+        with pytest.raises(APIError) as err:
+            client.managed_databases.get_metrics("m1", metrics=["x"])
+        assert err.value.status_code == status

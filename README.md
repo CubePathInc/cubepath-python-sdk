@@ -125,7 +125,7 @@ query, sends it and gives the answer back in the shape REST had (snake_case keys
 
 Served through GraphQL: `client.cdn` `get_metrics` and every `get_metrics_*`, `security_analytics`, `security_timeline`;
 `client.ddos_mitigation` `capture_traffic` and `get_traffic_stats`; `client.object_storage` `get_usage` and
-`list_event_deliveries`; `client.kubernetes` `get_metrics` and `get_node_metrics`. Anything else (and your own queries)
+`list_event_deliveries`; `client.kubernetes` `get_metrics` and `get_node_metrics`; `client.managed_databases` `get_metrics`. Anything else (and your own queries)
 goes through `client.graphql(query, variables)`.
 
 Every request, REST or GraphQL, carries `X-CubePath-Client: cubepath-python-sdk/<version>` and the SDK user agent.
@@ -148,6 +148,9 @@ What the answers do not have, because GraphQL does not carry it:
 - `capture_traffic`: `limit` above 20000 is refused by the server.
 - `list_event_deliveries`: `bucket_name` comes from one more GraphQL read.
 - `kubernetes.get_node_metrics`: `cpu_m` is the usage ratio of GraphQL times the allocatable millicores.
+- `managed_databases.get_metrics`: `time_range` is one of 1h, 3h, 6h, 12h, 24h, 3d, 7d or 30d (REST took any `<n>h` or
+  `<n>d`; another value raises a 400 without a request); an unknown metric name is a 400 from the server; with the metrics
+  store down it is a 503 where REST answered empty series; the result has `step`.
 
 ## Requirements
 

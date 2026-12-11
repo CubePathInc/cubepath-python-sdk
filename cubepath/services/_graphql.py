@@ -1206,6 +1206,37 @@ def k8s_variables(uuid: str, time_range: str) -> dict[str, Any]:
     return {"uuid": uuid, "range": gql_range}
 
 
+MDB_METRICS_DOCUMENT = (
+    "query ManagedDatabaseMetrics($uuid: ID!, $range: TimeRange!, $metrics: [String!]) { "
+    "managedDatabase(uuid: $uuid) { "
+    f"metrics(range: $range, metrics: $metrics) {{ {_SERIES} }} }} }}"
+)
+
+
+def mdb_variables(uuid: str, time_range: str | None, metrics: list[str] | None) -> dict[str, Any]:
+    """The variables of ManagedDatabase.metrics: the range preset (default 1h) and, when given, the series names."""
+    gql_range = _K8S_RANGES.get(time_range or "1h")
+    if gql_range is None:
+        raise _bad_request(f"time_range must be one of {', '.join(_K8S_RANGES)}")
+    variables: dict[str, Any] = {"uuid": uuid, "range": gql_range}
+    if metrics:
+        variables["metrics"] = list(metrics)
+    return variables
+
+
+def shape_mdb_metrics(data: dict[str, Any], uuid: str) -> dict[str, Any]:
+    database = data.get("managedDatabase")
+    if not database:
+        raise APIError(404, "Not Found", f"Managed database {uuid} not found")
+    result = database["metrics"]
+    return {
+        "start": result["start"],
+        "end": result["end"],
+        "step": result["step"],
+        "metrics": {s["name"]: _points(s) for s in result["series"]},
+    }
+
+
 def _points(series: dict[str, Any], scale: float = 1.0) -> list[list[float]]:
     return [[p["ts"], round(p["value"] * scale, 6) if scale != 1.0 else p["value"]] for p in series["points"]]
 

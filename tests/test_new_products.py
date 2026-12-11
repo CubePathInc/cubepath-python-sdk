@@ -152,7 +152,6 @@ def test_managed_database_operations() -> None:
                 "note": "",
             },
             "PATCH /managed-databases/m1/config": {"detail": "ok", "uuid": "m1", "requires_restart": []},
-            "GET /managed-databases/m1/metrics": {"start": 1, "end": 2, "metrics": {"cpu": [[1, 0.5]]}},
         }
     )
     md = client.managed_databases
@@ -168,9 +167,6 @@ def test_managed_database_operations() -> None:
     assert md.get_config("m1").params["maxmemory-policy"].enum == ["noeviction"]
     md.update_config("m1", {"maxmemory-policy": "noeviction"})
     assert body(calls[4]) == {"params": {"maxmemory-policy": "noeviction"}}
-    metrics = md.get_metrics("m1", metrics=["cpu", "memory"], time_range="24h")
-    assert metrics.metrics["cpu"] == [[1, 0.5]]
-    assert calls[5].url.params == httpx.QueryParams({"metrics": "cpu,memory", "time_range": "24h"})
 
 
 def test_managed_database_objects() -> None:

@@ -32,6 +32,7 @@ from cubepath.models.managed_databases import (
     UpdateManagedDatabaseUserRequest,
     UpdateManagedDatabaseUserResponse,
 )
+from cubepath.services import _graphql as _gql
 
 if TYPE_CHECKING:
     from cubepath.client import CubePathClient
@@ -150,14 +151,14 @@ class ManagedDatabaseService:
     def get_metrics(
         self, md_uuid: str, *, metrics: builtins.list[str] | None = None, time_range: str | None = None
     ) -> ManagedDatabaseMetrics:
-        """Metrics among connections, cpu, memory and replication_lag; time_range like 1h, 24h, 7d or 30d."""
-        params: dict[str, Any] = {}
-        if metrics:
-            params["metrics"] = ",".join(metrics)
-        if time_range:
-            params["time_range"] = time_range
-        data: dict[str, Any] = self._client.get(f"/managed-databases/{md_uuid}/metrics", params=params or None)
-        return ManagedDatabaseMetrics.from_dict(data)
+        """Series of the instance, read over GraphQL (ManagedDatabase.metrics).
+
+        metrics are series names of the engine (connections, cpu, memory, replication_lag_seconds...; default the list
+        of the engine, an unknown name is a 400). time_range: 1h (default), 3h, 6h, 12h, 24h, 3d, 7d or 30d.
+        """
+        variables = _gql.mdb_variables(md_uuid, time_range, metrics)
+        data = self._client.graphql(_gql.MDB_METRICS_DOCUMENT, variables)
+        return ManagedDatabaseMetrics.from_dict(_gql.shape_mdb_metrics(data, md_uuid))
 
     # ── Logical databases ────────────────────────────────────────
 
