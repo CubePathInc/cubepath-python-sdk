@@ -301,7 +301,7 @@ def test_ddos_traffic_capture() -> None:
                         "data": {
                             "ddosTrafficCapture": [
                                 {
-                                    "tsUs": 1790000000123456,
+                                    "tsUs": 1790763000123456,
                                     "node": None,
                                     "srcIp": "192.0.2.1",
                                     "dstIp": "203.0.113.5",
