@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from cubepath.baremetal_ref import baremetal_target
 from cubepath.models.alerts import (
     Alert,
+    AlertCatalog,
     AlertHistoryEntry,
     AlertSummary,
     CreateAlertRequest,
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 
 class AlertService:
-    """Cloud Alerts: metric alerts on servers and the notification channels they notify."""
+    """Cloud Alerts: alerts on a signal of a resource and the notification channels they notify."""
 
     def __init__(self, client: CubePathClient) -> None:
         self._client = client
@@ -47,6 +48,11 @@ class AlertService:
         self._client.delete(f"/triggers/notificators/{notificator_id}")
 
     # ── Alerts ───────────────────────────────────────────────────
+
+    def catalog(self) -> AlertCatalog:
+        """What can be watched: target types, their signals, units, ranges and defaults (same for every account)."""
+        data: dict[str, Any] = self._client.get("/triggers/catalog")
+        return AlertCatalog.from_dict(data)
 
     def list(self, *, project_id: int | None = None, status: str | None = None) -> list[AlertSummary]:
         params: dict[str, Any] = {}

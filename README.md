@@ -60,7 +60,7 @@ print(f"Task: {task.task_id}")
 | Pricing | `client.pricing` | Pricing information |
 | DDoS | `client.ddos` | DDoS attack reports |
 | DDoS Mitigation | `client.ddos_mitigation` | Premium protection profiles, filters, firewall rules, traffic capture |
-| Cloud Alerts | `client.alerts` | Metric alerts and notification channels |
+| Cloud Alerts | `client.alerts` | Alerts on a signal of a resource and notification channels |
 | Transcoder | `client.transcoder` | Video transcoding jobs |
 
 ### Regenerating a kubeconfig
@@ -682,6 +682,10 @@ alert = client.alerts.create(CreateAlertRequest(
     actions=[AlertActionRequest(action_type="notify", notificator_id=channel.id)],
 ))
 history = client.alerts.history(alert.id)
+
+# What can be watched: target types, their signals, units and ranges. A state signal (for
+# example node_memory_pressure of a Kubernetes cluster) takes no operator or threshold.
+catalog = client.alerts.catalog()
 ```
 
 ### Video Transcoder

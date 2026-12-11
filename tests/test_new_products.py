@@ -344,6 +344,28 @@ def test_alerts() -> None:
             "POST /triggers/": alert,
             "GET /triggers/": [{**alert, "actions_count": 1}],
             "GET /triggers/a1": alert,
+            "GET /triggers/catalog": {
+                "version": 9,
+                "limits": {"duration_seconds": [60, 3600]},
+                "targets": [
+                    {
+                        "type": "kubernetes_cluster",
+                        "id_kind": "kubernetes_cluster_uuid",
+                        "signals": [
+                            {
+                                "key": "node_memory_pressure",
+                                "kind": "state",
+                                "unit": "state",
+                                "range": [1, 1],
+                                "operators": ["eq"],
+                                "defaults": {"operator": "eq", "threshold": 1},
+                                "fixed": {"operator": "eq", "threshold": 1},
+                            },
+                            {"key": "pods_pending", "kind": "threshold", "defaults": {"threshold": None}},
+                        ],
+                    }
+                ],
+            },
             "PUT /triggers/a1": {**alert, "status": "disabled"},
             "GET /triggers/a1/history": [{"id": "h1", "event_type": "triggered", "metric_value": 95.0}],
         }
@@ -378,9 +400,45 @@ def test_alerts() -> None:
     assert body(calls[6]) == {"status": "disabled"}
     assert a.history("a1", limit=5)[0].metric_value == 95.0
     assert calls[7].url.params["limit"] == "5"
+
+    # A state signal takes no operator or threshold: neither is sent.
+    a.create(
+        CreateAlertRequest(
+            project_id=7,
+            name="memory",
+            target_type="kubernetes_cluster",
+            target_id="c1",
+            metric_type="node_memory_pressure",
+            actions=[AlertActionRequest(action_type="notify", notificator_id="n1")],
+        )
+    )
+    state_body = body(calls[8])
+    assert state_body["target_type"] == "kubernetes_cluster" and "operator" not in state_body
+    assert "threshold" not in state_body
+    # A threshold of 0 is a value, not an absence.
+    a.create(
+        CreateAlertRequest(
+            project_id=7,
+            name="low",
+            target_type="vps",
+            target_id="12",
+            metric_type="cpu",
+            operator="lt",
+            threshold=0,
+            actions=[AlertActionRequest(action_type="notify", notificator_id="n1")],
+        )
+    )
+    assert body(calls[9])["threshold"] == 0 and body(calls[9])["operator"] == "lt"
+
+    catalog = a.catalog()
+    assert calls[10].url.path == "/triggers/catalog"
+    assert catalog.version == 9 and catalog.targets[0].id_kind == "kubernetes_cluster_uuid"
+    state, pods = catalog.targets[0].signals
+    assert state.kind == "state" and state.fixed == {"operator": "eq", "threshold": 1}
+    assert pods.defaults["threshold"] is None and pods.fixed is None and pods.engines is None
     a.delete("a1")
     a.delete_notificator("n1")
-    assert [c.method for c in calls[8:]] == ["DELETE", "DELETE"]
+    assert [c.method for c in calls[11:]] == ["DELETE", "DELETE"]
 
 
 # ── Transcoder ───────────────────────────────────────────────────

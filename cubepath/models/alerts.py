@@ -14,6 +14,9 @@ __all__ = [
     "CreateAlertRequest",
     "UpdateAlertRequest",
     "AlertHistoryEntry",
+    "AlertCatalog",
+    "AlertCatalogTarget",
+    "AlertCatalogSignal",
 ]
 
 
@@ -123,13 +126,18 @@ class AlertSummary:
     name: str = ""
     description: str | None = None
     target_type: str = ""
-    """vps, baremetal or availability_group."""
+    """Kind of resource watched: a ``type`` of the alert catalog (``AlertService.catalog()``)."""
     target_id: str = ""
+    target_name: str | None = None
+    """Name of the watched resource, when it has one."""
     metric_type: str = ""
-    """cpu, ram, disk, network_in or network_out."""
+    """Signal watched: a ``key`` of the alert catalog for the target type."""
+    rule_kind: str = "threshold"
+    """``threshold`` (a limit the customer chose) or ``state`` (a resource in a bad state)."""
     operator: str = ""
-    """gt, lt, gte, lte or eq."""
+    """gt, lt, gte, lte or eq. A state alert reads ``eq``."""
     threshold: float = 0.0
+    """A state alert reads 1."""
     status: str = ""
     """enabled, disabled, triggered or resolved."""
     actions_count: int = 0
@@ -149,12 +157,16 @@ class Alert:
     description: str | None = None
     target_type: str = ""
     target_id: str = ""
+    target_name: str | None = None
     metric_type: str = ""
+    rule_kind: str = "threshold"
     operator: str = ""
     threshold: float = 0.0
     duration_seconds: int = 0
     cooldown_seconds: int = 0
     status: str = ""
+    state: str = "ok"
+    """ok, firing, no_data or disabled."""
     last_triggered_at: str | None = None
     last_resolved_at: str | None = None
     created_at: str = ""
@@ -173,15 +185,17 @@ class CreateAlertRequest:
     project_id: int
     name: str
     target_type: str
-    """vps, baremetal or availability_group."""
+    """Kind of resource to watch: a ``type`` of the alert catalog (``AlertService.catalog()``)."""
     target_id: str
-    """VPS id, baremetal uuid or availability group uuid."""
+    """VPS id, or the uuid of the other resources: the catalog says which id each target takes."""
     metric_type: str
-    """cpu, ram, disk, network_in or network_out (baremetal: network only)."""
-    operator: str
-    """gt, lt, gte, lte or eq."""
-    threshold: float
-    actions: list[AlertActionRequest]
+    """Signal to watch: a ``key`` of the alert catalog for the target type."""
+    operator: str | None = None
+    """gt, lt, gte, lte or eq. Required for a threshold signal; leave it out for a state signal."""
+    threshold: float | None = None
+    """Required for a threshold signal, within the range in the catalog; leave it out for a state signal."""
+    actions: list[AlertActionRequest] = field(default_factory=list)
+    """1 to 10 actions; the API refuses an empty list."""
     description: str | None = None
     duration_seconds: int = 300
     """How long the condition must hold before the alert fires."""
@@ -194,12 +208,14 @@ class CreateAlertRequest:
             "target_type": self.target_type,
             "target_id": self.target_id,
             "metric_type": self.metric_type,
-            "operator": self.operator,
-            "threshold": self.threshold,
             "duration_seconds": self.duration_seconds,
             "cooldown_seconds": self.cooldown_seconds,
             "actions": [a.to_dict() for a in self.actions],
         }
+        if self.operator is not None:
+            d["operator"] = self.operator
+        if self.threshold is not None:
+            d["threshold"] = self.threshold
         if self.description is not None:
             d["description"] = self.description
         return d
@@ -243,4 +259,64 @@ class AlertHistoryEntry:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AlertHistoryEntry:
         result: AlertHistoryEntry = _simple(cls, data)
+        return result
+
+
+# ── Alert catalog ────────────────────────────────────────────────
+
+
+@dataclass
+class AlertCatalogSignal:
+    key: str = ""
+    """Value of ``metric_type``."""
+    kind: str = "threshold"
+    """``threshold`` or ``state``."""
+    unit: str = ""
+    range: list[float] = field(default_factory=list)
+    """Lowest and highest threshold accepted."""
+    range_min_exclusive: bool = False
+    operators: list[str] = field(default_factory=list)
+    defaults: dict[str, Any] = field(default_factory=dict)
+    """Values a form starts with; ``threshold`` is None when the customer has to choose one."""
+    hysteresis: float = 0.0
+    monthly: bool = False
+    suggested: bool = False
+    suggest_order: int | None = None
+    fixed: dict[str, Any] | None = None
+    """Only on a state signal: the condition it always has (``operator`` and ``threshold``)."""
+    engines: list[str] | None = None
+    """Only on a managed database signal that does not apply to every engine."""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> AlertCatalogSignal:
+        result: AlertCatalogSignal = _simple(cls, data)
+        return result
+
+
+@dataclass
+class AlertCatalogTarget:
+    type: str = ""
+    """Value of ``target_type``."""
+    id_kind: str = ""
+    """Which id ``target_id`` takes, for example ``vps_id`` or ``kubernetes_cluster_uuid``."""
+    signals: list[AlertCatalogSignal] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> AlertCatalogTarget:
+        result: AlertCatalogTarget = _simple(cls, data)
+        result.signals = [AlertCatalogSignal.from_dict(sg) for sg in data.get("signals", [])]
+        return result
+
+
+@dataclass
+class AlertCatalog:
+    version: int = 0
+    targets: list[AlertCatalogTarget] = field(default_factory=list)
+    limits: dict[str, list[int]] = field(default_factory=dict)
+    """Lowest and highest value of duration_seconds, cooldown_seconds and renotify_seconds."""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> AlertCatalog:
+        result: AlertCatalog = _simple(cls, data)
+        result.targets = [AlertCatalogTarget.from_dict(t) for t in data.get("targets", [])]
         return result
