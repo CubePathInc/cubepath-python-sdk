@@ -165,10 +165,13 @@ class ObjectStorageService:
         # GraphQL gives the bucket uuid only: the names come from one more read, as REST joined them.
         uuids = list(dict.fromkeys(d["bucket_uuid"] for d in page["deliveries"] if d["bucket_uuid"]))
         if uuids:
-            uuids = uuids[: _gql.MAX_BUCKET_NAME_LOOKUPS]
-            document, lookup = _gql.bucket_names_document(uuids)
-            found = self._client.graphql(document, lookup, partial=True)
-            names = {u: (found.get(f"b{i}") or {}).get("name") for i, u in enumerate(uuids)}
+            size = _gql.MAX_BUCKET_NAME_LOOKUPS
+            names: dict[str, str | None] = {}
+            for start in range(0, len(uuids), size):
+                chunk = uuids[start : start + size]
+                document, lookup = _gql.bucket_names_document(chunk)
+                found = self._client.graphql(document, lookup, partial=True)
+                names.update({u: (found.get(f"b{i}") or {}).get("name") for i, u in enumerate(chunk)})
             for d in page["deliveries"]:
                 d["bucket_name"] = names.get(d["bucket_uuid"])
         return ObjectStorageEventDeliveries.from_dict(page)

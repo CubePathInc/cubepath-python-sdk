@@ -999,7 +999,7 @@ DELIVERIES_DOCUMENT = (
     "ruleUuid objectKey attempt status httpStatus latencyMs error } } }"
 )
 DEFAULT_DELIVERIES_LIMIT = 50
-MAX_BUCKET_NAME_LOOKUPS = 50
+MAX_BUCKET_NAME_LOOKUPS = 15  # the endpoint rejects more than 15 aliases per document
 
 
 def usage_variables(period: str | None, project_id: int | None, tier: str | None) -> dict[str, Any]:

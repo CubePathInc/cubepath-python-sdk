@@ -493,3 +493,23 @@ def test_ddos_totals_are_null_without_the_edge_counters() -> None:
     data["ddosTrafficStats"]["edge"] = []
     out = gql.shape_stats(data, {})
     assert out["total_packets"] == 0 and out["buckets"][0]["total_pps"] == 0.0
+
+
+def test_deliveries_look_bucket_names_up_in_documents_of_at_most_15_aliases() -> None:
+    document, _ = gql.bucket_names_document([f"u{i}" for i in range(gql.MAX_BUCKET_NAME_LOOKUPS)])
+    assert document.count("objectStorageBucket(") <= 15
+
+    def row(i: int) -> dict[str, Any]:
+        return {"tsMs": 1796118072345 - i, "eventId": f"e{i}", "deliveryId": f"d{i}", "eventType": "t",
+                "bucketUuid": f"bk{i}", "ruleUuid": "r", "objectKey": "k", "attempt": 1, "status": "SUCCESS",
+                "httpStatus": 200, "latencyMs": 1, "error": ""}  # fmt: skip
+
+    page = {"available": True, "deliveries": [row(i) for i in range(40)]}
+    names = {f"b{i}": {"name": f"n{i}"} for i in range(15)}
+    client, calls = make_client({"data": {"objectStorageEventDeliveries": page}}, {"data": names})
+    result = client.object_storage.list_event_deliveries("d1", limit=40)
+    lookups = calls[1:]
+    assert [sent(c)["query"].count("objectStorageBucket(") for c in lookups] == [15, 15, 10]
+    assert all(sent(c)["query"].count("objectStorageBucket(") <= 15 for c in lookups)
+    assert result.deliveries[0].bucket_name == "n0" and result.deliveries[14].bucket_name == "n14"
+    assert result.deliveries[15].bucket_name == "n0"
