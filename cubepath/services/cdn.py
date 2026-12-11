@@ -138,9 +138,16 @@ class CDNService:
         ``metric_type`` is one of ``_graphql.METRICS`` (summary, requests, bandwidth, cache, status-codes,
         status-series, top-urls, top-countries, top-asn, top-user-agents, top-ja4, top-ips, top-referers,
         top-cached-urls, top-uncached-urls, blocked, latency, latency-timeseries, origin, origin-servers,
-        origin-timeseries, pops, file-extensions). ``domain`` and the ``from``/``to`` window (but for the summary) are
-        not in the answer: GraphQL does not carry them.
+        origin-timeseries, pops, file-extensions) or ``waf`` / ``waf/events`` (the latter takes ``limit`` and
+        ``min_score``; ``client_ip`` is None without cdn_visitors:view). ``domain`` and the ``from``/``to`` window
+        (but for the summary) are not in the answer: GraphQL does not carry them.
         """
+        if metric_type in _gql.WAF_METRIC_TYPES:
+            document, variables = _gql.waf_request(zone_uuid, metric_type, params)
+            data = self._client.graphql(document, variables)
+            if metric_type == "waf":
+                return _gql.shape_waf(data, variables["minutes"])
+            return _gql.shape_waf_events(data)
         metric, document, variables, ctx, region = _gql.metric_request(zone_uuid, metric_type, params)
         data = self._client.graphql(document, variables)
         return _gql.shape_metric(metric, data, ctx, region=region)

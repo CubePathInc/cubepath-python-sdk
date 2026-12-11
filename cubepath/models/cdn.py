@@ -481,7 +481,9 @@ class CDNMetricsParams:
     group_by: str = ""
     """bandwidth only: time (default) or region."""
     limit: int | None = None
-    """top-* and file-extensions endpoints: number of rows, default 20."""
+    """top-* and file-extensions endpoints: number of rows, default 20 (waf/events: 50)."""
+    min_score: int | None = None
+    """waf/events only: lowest score of the events returned, default 0."""
     country: str = ""
     asn: str = ""
     status_range: str = ""
@@ -500,6 +502,8 @@ class CDNMetricsParams:
             d["group_by"] = self.group_by
         if self.limit is not None:
             d["limit"] = self.limit
+        if self.min_score is not None:
+            d["min_score"] = self.min_score
         for k in ("country", "asn", "status_range", "status", "cache_status", "device_type", "path_prefix"):
             v = getattr(self, k)
             if v:

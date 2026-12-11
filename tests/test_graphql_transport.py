@@ -12,6 +12,7 @@ from cubepath.models import (
     CDNMetricsParams,
     CDNSecurityAnalyticsParams,
     CDNSecurityTimelineParams,
+    DDoSTrafficCaptureRequest,
     DDoSTrafficStatsRequest,
 )
 from cubepath.services import _graphql as gql
@@ -201,9 +202,71 @@ def test_a_bad_filter_is_a_400_before_any_request() -> None:
 def test_a_metric_type_graphql_does_not_serve_is_not_sent_to_rest() -> None:
     client, calls = make_client({"data": {}})
     with pytest.raises(APIError) as caught:
-        client.cdn.get_metrics(ZONE, "waf")
+        client.cdn.get_metrics(ZONE, "nope")
     assert caught.value.is_not_found() and "top-urls" in caught.value.detail
     assert calls == []
+
+
+def test_waf_and_waf_events_are_served_from_the_cdn_waf_fields() -> None:
+    """F11-R-05: the PHP SDK served them; the four SDKs now have the same surface."""
+    summary = {
+        "evaluated": 950000,
+        "flagged": 630,
+        "wouldBlock": 210,
+        "blocked": 45,
+        "skipped": 2000,
+        "ruleset": "managed@2026.11",
+        "notes": ["log mode"],
+    }
+    event = {
+        "timestampMs": 1796118072345,
+        "host": "www.shop.example",
+        "method": "GET",
+        "path": "/search",
+        "status": 200,
+        "country": "US",
+        "asn": 64497,
+        "clientIp": None,
+        "score": 8,
+        "wouldBlock": True,
+        "ruleIds": ["942100"],
+        "ruleset": "managed@2026.11",
+        "requestId": "r1",
+        "pop": "AMS",
+    }
+    client, calls = make_client(
+        {
+            "data": {
+                "summary": summary,
+                "rules": [{"ruleId": "942100", "category": "sqli", "description": "SQL injection", "hits": 410}],
+                "paths": [{"path": "/search", "hits": 380}],
+                "countries": [{"country": "US", "hits": 300}],
+            }
+        },
+        {"data": {"cdnWafEvents": [event]}},
+    )
+    out = client.cdn.get_metrics(ZONE, "waf", CDNMetricsParams(minutes=30))
+    assert list(out) == [
+        "ruleset",
+        "period_minutes",
+        "evaluated",
+        "flagged",
+        "would_block",
+        "blocked",
+        "skipped",
+        "top_rules",
+        "top_paths",
+        "top_countries",
+        "notes",
+    ]
+    assert out["ruleset"] == "managed@2026.11" and out["top_rules"][0]["category"] == "sqli"
+    assert out["top_countries"] == [{"country": "US", "hits": 300}]
+    assert sent(calls[0])["variables"] == {"zoneUuid": ZONE, "minutes": 30}
+
+    events = client.cdn.get_metrics(ZONE, "waf/events", CDNMetricsParams(minutes=30, limit=2))
+    assert events["events"][0]["timestamp"] == "2026-12-01T09:41:12.345Z"
+    assert events["events"][0]["client_ip"] is None and events["visitor_data_visible"] is False
+    assert sent(calls[1])["variables"] == {"zoneUuid": ZONE, "minutes": 30, "limit": 2, "minScore": 0}
 
 
 def test_bandwidth_by_region_uses_its_own_field() -> None:
@@ -339,6 +402,31 @@ def test_ddos_times_without_zone_are_utc_and_with_offset_are_converted() -> None
     flt = sent(calls[0])["variables"]["filter"]
     assert flt == {"startTime": 1796115600, "endTime": 1796115600, "destinationIps": ["192.0.2.50"], "interval": "M1"}
     assert result.start_time == "2026-12-01T09:00:00+00:00" and result.end_time == "2026-12-01T09:00:00+00:00"
+
+
+def test_ddos_window_ends_at_the_exact_instant() -> None:
+    def packet(us: int) -> dict[str, Any]:
+        return {
+            "tsUs": us, "node": None, "srcIp": "198.51.100.1", "dstIp": "192.0.2.1", "srcCountry": "", "srcPort": 1,
+            "dstPort": 2, "protocol": "UDP", "mitigationName": None, "isDrop": False, "packetLen": 10, "ttl": 5,
+            "sampleRate": None, "tcpFlags": None, "icmpType": None, "icmpCode": None, "payloadLen": None,
+            "payload": None,
+        }  # fmt: skip
+
+    # before the start, at the start, inside, at the end, past the end
+    rows = [packet(us) for us in (1796115600499999, 1796115600500000, 1796115630000000, 1796115660250000, 1796115660250001)]
+    client, calls = make_client({"data": {"ddosTrafficCapture": rows}})
+    result = client.ddos_mitigation.capture_traffic(
+        DDoSTrafficCaptureRequest("2026-12-01T09:00:00.5Z", "2026-12-01T09:01:00.25Z", "192.0.2.1")
+    )
+    flt = sent(calls[0])["variables"]["filter"]
+    assert flt["startTime"] == 1796115600 and flt["endTime"] == 1796115661
+    assert result.total_logs == 3 and len(result.logs) == 3
+
+    client, calls = make_client({"data": {"ddosTrafficStats": {"intervalSeconds": 60, "scrubber": [], "edge": [], "buckets": []}}})
+    client.ddos_mitigation.get_traffic_stats(DDoSTrafficStatsRequest("2026-12-01T09:00:00.5Z", "2026-12-01T09:01:00.25Z"))
+    flt = sent(calls[0])["variables"]["filter"]
+    assert flt["startTime"] == 1796115600 and flt["endTime"] == 1796115661
 
 
 def test_deliveries_report_an_unavailable_history_as_503() -> None:

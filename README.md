@@ -139,8 +139,8 @@ What the answers do not have, because GraphQL does not carry it:
 - `get_metrics`: no `domain` and no `from`/`to` (the summary keeps them). `metric_type` is one of summary, requests,
   bandwidth, cache, status-codes, status-series, top-urls, top-countries, top-asn, top-user-agents, top-ja4, top-ips,
   top-referers, top-cached-urls, top-uncached-urls, blocked, latency, latency-timeseries, origin, origin-servers,
-  origin-timeseries, pops and file-extensions; another one is a 404 `APIError` (waf and waf/events are not served by
-  this SDK).
+  origin-timeseries, pops, file-extensions, waf and waf/events (`min_score` and `limit` filter the events; `client_ip` is
+  `None` without `cdn_visitors:view`); another one is a 404 `APIError`.
 - `get_metrics("...", "origin-servers")`: `origin_uuid`, `origin_name`, `enabled`, `is_backup`, `priority`, `weight`
   and `health_*` are `None` (REST joined them from the origins of the zone).
 - `security_analytics`: `domain`, `retention_days` and `visitor_data_visible` are empty; an unknown `rule_uuid` is no

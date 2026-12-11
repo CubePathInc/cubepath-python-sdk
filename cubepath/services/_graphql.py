@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from cubepath.exceptions import APIError
@@ -656,6 +656,83 @@ def shape_metric(metric: Metric, data: dict[str, Any], ctx: dict[str, Any], *, r
     return metric.shape(_rows(data, metric.field), ctx)
 
 
+# ── CDN WAF metrics (metrics/waf and metrics/waf/events) ─────────────────────
+
+WAF_DOCUMENT = (
+    "query CdnMetricsWaf($zoneUuid: ID!, $minutes: Int!) { "
+    "summary: cdnWafSummary(zoneUuid: $zoneUuid, minutes: $minutes) "
+    "{ evaluated flagged wouldBlock blocked skipped ruleset notes } "
+    "rules: cdnWafRules(zoneUuid: $zoneUuid, minutes: $minutes, limit: 20) { ruleId category description hits } "
+    "paths: cdnWafPaths(zoneUuid: $zoneUuid, minutes: $minutes, limit: 20) { path hits } "
+    "countries: cdnWafCountries(zoneUuid: $zoneUuid, minutes: $minutes, limit: 20) { country hits } }"
+)
+WAF_EVENTS_DOCUMENT = (
+    "query CdnMetricsWafEvents($zoneUuid: ID!, $minutes: Int!, $limit: Int!, $minScore: Int!) { "
+    "cdnWafEvents(zoneUuid: $zoneUuid, minutes: $minutes, limit: $limit, minScore: $minScore) { "
+    "timestampMs host method path status country asn clientIp score wouldBlock ruleIds ruleset requestId pop } }"
+)
+WAF_METRIC_TYPES = ("waf", "waf/events")
+
+
+def waf_request(zone_uuid: str, metric_type: str, params: Any) -> tuple[str, dict[str, Any]]:
+    """(document, variables) of ``get_metrics(zone_uuid, "waf" | "waf/events", params)``."""
+    minutes = getattr(params, "minutes", None) or DEFAULT_MINUTES
+    variables: dict[str, Any] = {"zoneUuid": zone_uuid, "minutes": minutes}
+    if metric_type == "waf":
+        return WAF_DOCUMENT, variables
+    variables["limit"] = getattr(params, "limit", None) or 50
+    variables["minScore"] = getattr(params, "min_score", None) or 0
+    return WAF_EVENTS_DOCUMENT, variables
+
+
+def shape_waf(data: dict[str, Any], minutes: int) -> dict[str, Any]:
+    s = data["summary"]
+    return {
+        "ruleset": s["ruleset"] if s["ruleset"] != "" else None,
+        "period_minutes": minutes,
+        "evaluated": s["evaluated"],
+        "flagged": s["flagged"],
+        "would_block": s["wouldBlock"],
+        "blocked": s["blocked"],
+        "skipped": s["skipped"],
+        "top_rules": [
+            {"rule_id": r["ruleId"], "category": r["category"], "description": r["description"], "hits": r["hits"]}
+            for r in data.get("rules") or []
+        ],
+        "top_paths": [{"path": r["path"], "hits": r["hits"]} for r in data.get("paths") or []],
+        "top_countries": [{"country": r["country"], "hits": r["hits"]} for r in data.get("countries") or []],
+        "notes": s["notes"],
+    }
+
+
+def shape_waf_events(data: dict[str, Any]) -> dict[str, Any]:
+    events = data.get("cdnWafEvents") or []
+    return {
+        "events": [
+            {
+                "timestamp": _utc(int(e["timestampMs"]) // 1000).strftime("%Y-%m-%dT%H:%M:%S.")
+                + f"{int(e['timestampMs']) % 1000:03d}Z",
+                "score": e["score"],
+                "would_block": e["wouldBlock"],
+                "rule_ids": e["ruleIds"],
+                "ruleset": e["ruleset"],
+                "host": e["host"],
+                "method": e["method"],
+                "path": e["path"],
+                "status": e["status"],
+                "country": e["country"],
+                "asn": e["asn"],
+                "client_ip": e["clientIp"],
+                "request_id": e["requestId"],
+                "pop": e["pop"],
+            }
+            for e in events
+        ],
+        # The IPs come back null without cdn_visitors:view; no events is "visible", as REST said.
+        "visitor_data_visible": not events or any(e["clientIp"] is not None for e in events),
+    }
+
+
 # ── CDN security analytics ───────────────────────────────────────────────────
 
 SECURITY_BY = ("reason", "rule", "ip", "asn", "country", "path", "user_agent", "pop", "ja4")
@@ -869,12 +946,29 @@ def parse_time(value: str) -> datetime:
     return moment.astimezone(UTC)
 
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _unix_us(moment: datetime) -> int:
+    return (moment - _EPOCH) // timedelta(microseconds=1)
+
+
+def _floor_seconds(moment: datetime) -> int:
+    """The Unix second at or before the moment: the REST routes started the window at the exact instant."""
+    return _unix_us(moment) // 1_000_000
+
+
+def _ceil_seconds(moment: datetime) -> int:
+    """The Unix second at or after the moment: cutting the fraction off would leave out the last second."""
+    return -(-_unix_us(moment) // 1_000_000)
+
+
 def capture_request(req: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     """(variables, context) of ``DDoSTrafficCaptureRequest``."""
     start, end = parse_time(req.start_time), parse_time(req.end_time)
     flt: dict[str, Any] = {
-        "startTime": int(start.timestamp()),
-        "endTime": int(end.timestamp()),
+        "startTime": _floor_seconds(start),
+        "endTime": _ceil_seconds(end),
         "destinationIp": req.destination_ip,
     }
     for attr, (name, convert) in _CAPTURE_LISTS.items():
@@ -885,7 +979,9 @@ def capture_request(req: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         value = getattr(req, attr)
         if value is not None:
             flt[name] = value
-    return {"filter": flt}, {"start_time": start.isoformat(), "end_time": end.isoformat()}
+    # The query is in whole seconds: ``window_us`` lets the answer keep only the packets inside the exact window.
+    ctx = {"start_time": start.isoformat(), "end_time": end.isoformat(), "window_us": (_unix_us(start), _unix_us(end))}
+    return {"filter": flt}, ctx
 
 
 def _packet_time(ts_us: int) -> str:
@@ -893,8 +989,12 @@ def _packet_time(ts_us: int) -> str:
 
 
 def shape_capture(data: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+    ctx = dict(ctx)
+    window = ctx.pop("window_us", None)
     logs = []
     for p in _rows(data, "ddosTrafficCapture"):
+        if window is not None and not window[0] <= int(p["tsUs"]) <= window[1]:
+            continue
         logs.append(
             {
                 "timestamp": _packet_time(p["tsUs"]),
@@ -926,7 +1026,7 @@ def stats_request(req: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     if interval is None:
         raise _bad_request(f"interval must be one of {', '.join(_STATS_INTERVALS)}")
     start, end = parse_time(req.start_time), parse_time(req.end_time)
-    flt: dict[str, Any] = {"startTime": int(start.timestamp()), "endTime": int(end.timestamp())}
+    flt: dict[str, Any] = {"startTime": _floor_seconds(start), "endTime": _ceil_seconds(end)}
     if req.destination_ips:
         flt["destinationIps"] = list(req.destination_ips)
     flt["interval"] = interval
