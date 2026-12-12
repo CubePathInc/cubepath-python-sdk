@@ -324,7 +324,17 @@ def test_each_documented_difference_is_real(route: str) -> None:
 def test_node_metrics() -> None:
     """The kubelet series are renamed and rescaled as the fixture's note says, and the server series are prefixed."""
     result, _ = fixture_call("kubernetes-node-metrics")
-    assert set(result.metrics) == {"ready", "cpu_m", "mem_bytes", "vps_cpu_usage"}
+    assert set(result.metrics) == {"ready", "cpu_m", "mem_bytes"} | {
+        "vps_" + m
+        for m in (
+            "cpu_usage",
+            "disk_read_usage",
+            "disk_write_usage",
+            "network_receive_usage",
+            "network_transmit_usage",
+            "memory_usage",
+        )
+    }
     assert [p[1] for p in result.metrics["cpu_m"]] == [400.0, 500.0, 450.0]
     assert result.metrics["vps_cpu_usage"][0] == [1796116800, 0.21]
 

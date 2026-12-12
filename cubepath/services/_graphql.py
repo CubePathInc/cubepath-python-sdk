@@ -1193,7 +1193,9 @@ K8S_METRICS_DOCUMENT = (
 K8S_NODE_METRICS_DOCUMENT = (
     "query KubernetesNodeMetrics($uuid: ID!, $range: TimeRange!) { kubernetesCluster(uuid: $uuid) { nodes { name "
     f"allocatable {{ cpuM }} metrics(range: $range) {{ {_SERIES} }} "
-    "vps { metrics(range: $range) { series { name unit points { ts value } } } } } } }"
+    "vps { metrics(range: $range, "
+    "metrics: [CPU_USAGE, DISK_READ, DISK_WRITE, NETWORK_RECEIVE, NETWORK_TRANSMIT, MEMORY_USAGE]) "
+    "{ series { name unit points { ts value } } } } } } }"
 )
 # kubelet series of GraphQL -> the names of REST.
 _NODE_SERIES = {"ready": "ready", "cpu_usage": "cpu_m", "memory_usage": "mem_bytes"}
