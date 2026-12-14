@@ -932,11 +932,19 @@ _CAPTURE_SCALARS = {
 }
 
 
+# Python 3.10 reads only 3 or 6 digits of fraction and a UTC offset with a colon; 3.11 reads any count
+# (truncating past 6) and +HHMM. Written out the 3.11 way so every supported Python reads the same times.
+_TIME_FRACTION = re.compile(r"(\d{2}:\d{2}:\d{2})\.(\d+)")
+_TIME_OFFSET = re.compile(r"(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)([+-]\d{2})(\d{2})$")
+
+
 def parse_time(value: str) -> datetime:
     """An ISO 8601 time (UTC when it has no zone)."""
     text = value.strip()
     if text[-1:] in ("Z", "z"):
         text = text[:-1] + "+00:00"
+    text = _TIME_FRACTION.sub(lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", text, count=1)
+    text = _TIME_OFFSET.sub(r"\1\2:\3", text, count=1)
     try:
         moment = datetime.fromisoformat(text)
     except ValueError as exc:

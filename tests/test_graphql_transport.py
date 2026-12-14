@@ -404,6 +404,28 @@ def test_ddos_times_without_zone_are_utc_and_with_offset_are_converted() -> None
     assert result.start_time == "2026-12-01T09:00:00+00:00" and result.end_time == "2026-12-01T09:00:00+00:00"
 
 
+@pytest.mark.parametrize(
+    ("text", "unix_us"),
+    [
+        ("2026-12-01T09:00:00.5Z", 1796115600500000),
+        ("2026-12-01T09:00:00.123456789Z", 1796115600123456),
+        ("2026-12-01T10:00:00.25+0100", 1796115600250000),
+        ("2026-12-01T04:00:00-05:00", 1796115600000000),
+        ("2026-12-01 09:00:00", 1796115600000000),
+        ("2026-12-01T09:00Z", 1796115600000000),
+    ],
+)
+def test_ddos_times_read_the_same_on_every_python(text: str, unix_us: int) -> None:
+    # 3.10 alone refused fractions of other than 3 or 6 digits and +HHMM offsets
+    assert gql._unix_us(gql.parse_time(text)) == unix_us
+
+
+def test_ddos_time_that_is_not_iso_is_a_bad_request() -> None:
+    with pytest.raises(APIError) as info:
+        gql.parse_time("yesterday")
+    assert info.value.status_code == 400
+
+
 def test_ddos_window_ends_at_the_exact_instant() -> None:
     def packet(us: int) -> dict[str, Any]:
         return {
