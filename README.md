@@ -140,6 +140,30 @@ req = CreateBaremetalRequest(
 task = client.baremetal.deploy(project_id="proj-123", req=req)
 ```
 
+Each model of `client.baremetal.list_models()` (and `client.pricing`) carries `prices`, a list of `BaremetalPeriodPrice`
+(`period`, `months`, `price` for the whole period, `setup_fee`, `monthly_equivalent`, `discount_percent`); a period is sold
+only if it is listed. `discount_value` and `discount_type` are deprecated (always `0.0` / `"fixed"`).
+
+Pay several months up front with `billing_period` (`monthly` default, `quarterly`, `semiannually`, `yearly`), and pay by
+bank transfer with `payment_method="bank_transfer"` (default `card`). A bank transfer charges nothing: the answer has
+`status == "awaiting_payment"`, the unpaid invoice (`invoice_number`, `due_date`, `total`, `currency`), `bank_info` and the
+price breakdown (`period_price`, `setup_fee`, `monthly_price`, ...). The call sends an `Idempotency-Key` header, the one you
+pass as `idempotency_key` or a random UUID; retrying with the same key returns the same order.
+
+```python
+req = CreateBaremetalRequest(
+    model_name="c1.metal.plus",
+    location_name="us-mia-1",
+    hostname="db-server",
+    password="SecurePass123!",
+    os_name="debian-12",
+    billing_period="quarterly",
+    payment_method="bank_transfer",
+)
+order = client.baremetal.deploy("proj-123", req, idempotency_key="order-2026-12-14-a")
+print(order.status, order.invoice_number, order.due_date, order.total, order.bank_info)
+```
+
 A server is named by its uuid: `Baremetal.id` is the uuid and `Baremetal.uuid` carries the same value. Every
 `client.baremetal` method that takes `baremetal_id`, `client.floating_ips.assign("baremetal", ...)` and the
 fields that point at a server inside other objects (route next hop, BGP peer target, load balancer target, alert

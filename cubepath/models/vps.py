@@ -121,10 +121,32 @@ class TaskResponse:
     task_id: str = ""
     message: str = ""
     detail: str = ""
+    # Bare metal deploy paid by bank transfer: status is "awaiting_payment" and the fields below are filled.
+    status: str = ""
+    payment_method: str = ""
+    invoice_number: str = ""
+    due_date: str = ""
+    total: float | None = None
+    currency: str = ""
+    # Bank details, same shape as the invoices; None when no bank account is configured.
+    bank_info: dict[str, Any] | None = None
+    hostname: str = ""
+    model: str = ""
+    location: str = ""
+    billing_period: str = ""
+    period_months: int | None = None
+    setup_fee: float | None = None
+    period_price: float | None = None
+    monthly_price: float | None = None
+    addons_period: float | None = None
+    addons_setup: float | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TaskResponse:
-        return cls(**{k: data.get(k, f.default) for k, f in cls.__dataclass_fields__.items()})
+        res = cls(**{k: data.get(k, f.default) for k, f in cls.__dataclass_fields__.items()})
+        if not isinstance(res.task_id, str):
+            res.task_id = str(res.task_id)
+        return res
 
 
 @dataclass

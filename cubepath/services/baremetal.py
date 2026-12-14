@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import builtins
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from cubepath.baremetal_ref import baremetal_matches, baremetal_ref
@@ -29,8 +30,19 @@ class BaremetalService:
     def __init__(self, client: CubePathClient) -> None:
         self._client = client
 
-    def deploy(self, project_id: str, req: CreateBaremetalRequest) -> TaskResponse:
-        data: dict[str, Any] = self._client.post(f"/baremetal/deploy/{project_id}", json=req.to_dict())
+    def deploy(
+        self, project_id: str, req: CreateBaremetalRequest, *, idempotency_key: str | None = None
+    ) -> TaskResponse:
+        """Deploy a server. With ``payment_method="bank_transfer"`` nothing is charged: the answer has
+        ``status == "awaiting_payment"`` plus the invoice and bank details. That order needs an
+        Idempotency-Key: ``idempotency_key`` is sent as given, otherwise a random UUID is generated.
+        A card order sends the header only when ``idempotency_key`` is passed."""
+        headers: dict[str, str] | None = None
+        if idempotency_key:
+            headers = {"Idempotency-Key": idempotency_key}
+        elif req.payment_method == "bank_transfer":
+            headers = {"Idempotency-Key": str(uuid.uuid4())}
+        data: dict[str, Any] = self._client.post(f"/baremetal/deploy/{project_id}", json=req.to_dict(), headers=headers)
         return TaskResponse.from_dict(data)
 
     def list(self) -> list[ProjectResponse]:

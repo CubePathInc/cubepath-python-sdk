@@ -164,12 +164,14 @@ class CubePathClient:
         raw: bool = False,
         files: dict[str, Any] | None = None,
         retry: bool = True,
+        headers: dict[str, str] | None = None,
     ) -> Any:
         """Execute an API request with rate-limiting and retries.
 
         Returns parsed JSON (dict/list) or raw bytes when *raw=True*. ``files`` sends a
-        multipart/form-data body instead of JSON.
+        multipart/form-data body instead of JSON. ``headers`` are added to the request headers.
         """
+        extra_headers = headers
         url = f"{self._base_url}{path}"
         last_error: Exception | None = None
 
@@ -178,6 +180,8 @@ class CubePathClient:
         for attempt in range(max_retries + 1):
             self._rate_limit()
             headers = self._headers()
+            if extra_headers:
+                headers.update(extra_headers)
             if files is not None:
                 # httpx sets the multipart boundary itself
                 del headers["Content-Type"]
@@ -232,8 +236,9 @@ class CubePathClient:
         json: Any | None = None,
         params: dict[str, Any] | None = None,
         files: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> Any:
-        return self.request("POST", path, json=json, params=params, files=files)
+        return self.request("POST", path, json=json, params=params, files=files, headers=headers)
 
     def put(self, path: str, *, json: Any | None = None, params: dict[str, Any] | None = None) -> Any:
         return self.request("PUT", path, json=json, params=params)

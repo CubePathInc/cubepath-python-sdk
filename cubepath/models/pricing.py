@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from cubepath.models.baremetal import BaremetalPeriodPrice
+
 __all__ = [
     "PricingResponse",
     "VPSPricing",
@@ -68,10 +70,14 @@ class BaremetalModelPrice:
     price: str = ""
     setup: str = ""
     stock_available: bool = False
+    # Billing periods the model is sold for (monthly, quarterly, semiannually, yearly).
+    prices: list[BaremetalPeriodPrice] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> BaremetalModelPrice:
-        return cls(**{k: data.get(k, f.default) for k, f in cls.__dataclass_fields__.items()})
+        kwargs = {k: data.get(k, f.default) for k, f in cls.__dataclass_fields__.items() if k != "prices"}
+        kwargs["prices"] = [BaremetalPeriodPrice.from_dict(p) for p in data.get("prices") or []]
+        return cls(**kwargs)
 
 
 @dataclass

@@ -21,6 +21,7 @@ __all__ = [
     "BaremetalOSOption",
     "BaremetalModelOption",
     "BaremetalModelLocation",
+    "BaremetalPeriodPrice",
 ]
 
 
@@ -118,6 +119,10 @@ class CreateBaremetalRequest:
     ssh_key_ids: list[int] = field(default_factory=list)
     os_name: str = ""
     disk_layout_name: str = ""
+    # monthly (default), quarterly, semiannually or yearly: months paid up front, renewed at the same period.
+    billing_period: str = ""
+    # card (default) or bank_transfer. A bank transfer order needs an Idempotency-Key (see deploy()).
+    payment_method: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -136,6 +141,10 @@ class CreateBaremetalRequest:
             d["os_name"] = self.os_name
         if self.disk_layout_name:
             d["disk_layout_name"] = self.disk_layout_name
+        if self.billing_period:
+            d["billing_period"] = self.billing_period
+        if self.payment_method:
+            d["payment_method"] = self.payment_method
         return d
 
 
@@ -300,10 +309,29 @@ class BaremetalOSOption:
 
 
 @dataclass
+class BaremetalPeriodPrice:
+    """One billing period a model is sold for. ``price`` is the USD total of the whole period."""
+
+    # monthly, quarterly, semiannually or yearly
+    period: str = ""
+    months: int = 0
+    price: float = 0.0
+    setup_fee: float = 0.0
+    monthly_equivalent: float = 0.0
+    # Saving against paying monthly; 0 for monthly.
+    discount_percent: float = 0.0
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BaremetalPeriodPrice:
+        return cls(**{k: data.get(k, f.default) for k, f in cls.__dataclass_fields__.items()})
+
+
+@dataclass
 class BaremetalModelOption:
     model_name: str = ""
     price: float = 0.0
     """Monthly."""
+    # Deprecated: always 0.0 / "fixed", kept for compatibility. Use ``prices`` for the periods.
     discount_value: float = 0.0
     discount_type: str | None = None
     cpu: str = ""
@@ -317,10 +345,14 @@ class BaremetalModelOption:
     setup: float = 0.0
     kvm: str = ""
     stock_available: int = 0
+    # Billing periods the model is sold for (monthly, quarterly, semiannually, yearly).
+    prices: list[BaremetalPeriodPrice] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> BaremetalModelOption:
-        return cls(**{k: data.get(k, f.default) for k, f in cls.__dataclass_fields__.items()})
+        kwargs = {k: data.get(k, f.default) for k, f in cls.__dataclass_fields__.items() if k != "prices"}
+        kwargs["prices"] = [BaremetalPeriodPrice.from_dict(p) for p in data.get("prices") or []]
+        return cls(**kwargs)
 
 
 @dataclass
