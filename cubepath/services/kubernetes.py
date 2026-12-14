@@ -117,9 +117,19 @@ class KubernetesService:
         return KubernetesMetrics.from_dict(_gql.shape_k8s_metrics(data, cluster_uuid))
 
     def get_node_metrics(self, cluster_uuid: str, node_name: str, time_range: str = "1h") -> KubernetesMetrics:
-        """Readiness, kubelet CPU and memory and the usage of the node's server (vps_* series)."""
+        """Readiness, kubelet CPU and memory and the usage of the node's server (vps_* series).
+
+        It reads every node of the cluster in one request (the schema has no way to ask for one node):
+        with more than 8 nodes, 3h to 30d is refused with a 400 (QUERY_TOO_COMPLEX) and 1h still answers;
+        with more than 22 nodes every range is refused. A failed or suspended server of another node does
+        not fail it.
+        """
         variables = _gql.k8s_variables(cluster_uuid, time_range)
-        data = self._client.graphql(_gql.K8S_NODE_METRICS_DOCUMENT, variables)
+        data = self._client.graphql(
+            _gql.K8S_NODE_METRICS_DOCUMENT,
+            variables,
+            ignore=lambda error, partial: _gql.other_node_vps_refusal(error, partial, node_name),
+        )
         return KubernetesMetrics.from_dict(_gql.shape_k8s_node_metrics(data, cluster_uuid, node_name))
 
     def list_load_balancers(self, cluster_uuid: str) -> builtins.list[KubernetesLB]:

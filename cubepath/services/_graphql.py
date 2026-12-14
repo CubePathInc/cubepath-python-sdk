@@ -1264,6 +1264,21 @@ def shape_k8s_metrics(data: dict[str, Any], uuid: str) -> dict[str, Any]:
     }
 
 
+def other_node_vps_refusal(error: dict[str, Any], data: dict[str, Any], node_name: str) -> bool:
+    """True for the refusal of the server of another node than ``node_name`` (a failed or suspended VPS is
+    FORBIDDEN on KubernetesNode.vps): the query reads every node, the caller asked for one, and the REST
+    route never looked at the other servers. The refusal of the node asked for is kept."""
+    path = error.get("path") or []
+    if (error.get("extensions") or {}).get("code") != "FORBIDDEN" or len(path) != 4:
+        return False
+    if path[0] != "kubernetesCluster" or path[1] != "nodes" or path[3] != "vps" or not isinstance(path[2], int):
+        return False
+    nodes = (data.get("kubernetesCluster") or {}).get("nodes") or []
+    if isinstance(path[2], bool) or not 0 <= path[2] < len(nodes) or not nodes[path[2]]:
+        return False
+    return bool(nodes[path[2]].get("name") != node_name)
+
+
 def shape_k8s_node_metrics(data: dict[str, Any], uuid: str, node_name: str) -> dict[str, Any]:
     cluster = data.get("kubernetesCluster")
     if not cluster:

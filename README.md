@@ -132,7 +132,8 @@ Every request, REST or GraphQL, carries `X-CubePath-Client: cubepath-python-sdk/
 
 A GraphQL error is raised as an `APIError` whose status follows `extensions.code`: `UNAUTHENTICATED` 401, `FORBIDDEN`
 403, `NOT_FOUND` 404, `BAD_USER_INPUT` and `QUERY_TOO_COMPLEX` 400, `RATE_LIMITED` 429 (`retry_after` in seconds),
-`METRICS_UNAVAILABLE` 503, `INTERNAL_ERROR` 500. There is no fallback to the REST route.
+`METRICS_UNAVAILABLE` 503, `INTERNAL_ERROR` 500. A `RATE_LIMITED` answer is retried after `retryAfterMs`, like a 429,
+up to `max_retries` when the wait is 30 s or less. There is no fallback to the REST route.
 
 What the answers do not have, because GraphQL does not carry it:
 
@@ -147,7 +148,10 @@ What the answers do not have, because GraphQL does not carry it:
   longer a 404, it matches nothing. With `by="rule"` the SDK reads the rules of the zone to give each row its name.
 - `capture_traffic`: `limit` above 20000 is refused by the server.
 - `list_event_deliveries`: `bucket_name` comes from one more GraphQL read.
-- `kubernetes.get_node_metrics`: `cpu_m` is the usage ratio of GraphQL times the allocatable millicores.
+- `kubernetes.get_node_metrics`: `cpu_m` is the usage ratio of GraphQL times the allocatable millicores. It reads every
+  node of the cluster in one request (the schema has no way to ask for one node): with more than 8 nodes, 3h to 30d is a
+  400 `QUERY_TOO_COMPLEX` and 1h still answers; with more than 22 nodes every range is refused. A failed or suspended
+  server of another node does not fail it.
 - `managed_databases.get_metrics`: `time_range` is one of 1h, 3h, 6h, 12h, 24h, 3d, 7d or 30d (REST took any `<n>h` or
   `<n>d`; another value raises a 400 without a request); an unknown metric name is a 400 from the server; with the metrics
   store down it is a 503 where REST answered empty series; the result has `step`.

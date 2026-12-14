@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import random
 import time
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import unquote
 
 import httpx
@@ -307,24 +307,54 @@ class CubePathClient:
             retry_after=retry_after,
         )
 
-    def graphql(self, query: str, variables: dict[str, Any] | None = None, *, partial: bool = False) -> dict[str, Any]:
+    def graphql(
+        self,
+        query: str,
+        variables: dict[str, Any] | None = None,
+        *,
+        partial: bool = False,
+        ignore: Callable[[dict[str, Any], dict[str, Any]], bool] | None = None,
+    ) -> dict[str, Any]:
         """Run a query against POST /graphql and return its ``data``.
 
         Same HTTP client, token, rate limit, retries and ``X-CubePath-Client`` header as the REST calls.
         A GraphQL error is raised as an :class:`APIError` whose status follows ``extensions.code``:
         UNAUTHENTICATED 401, FORBIDDEN 403, NOT_FOUND 404, BAD_USER_INPUT and QUERY_TOO_COMPLEX 400,
         RATE_LIMITED 429 (``retry_after`` from ``retryAfterMs``), METRICS_UNAVAILABLE 503, INTERNAL_ERROR 500.
-        With ``partial=True`` the errors are ignored when the answer carries data (fields that failed are null).
+        A RATE_LIMITED answer is retried after ``retryAfterMs`` like a 429 is, up to ``max_retries``, unless
+        the wait is over 30 s. With ``partial=True`` the errors are ignored when the answer carries data
+        (fields that failed are null). ``ignore(error, data)`` drops the errors of fields the caller did not
+        need; when every error is dropped the partial data is returned.
         """
         body: dict[str, Any] = {"query": query}
         if variables:
             body["variables"] = variables
-        result: dict[str, Any] = self.post("/graphql", json=body) or {}
-        errors = result.get("errors") or []
-        data: dict[str, Any] = result.get("data") or {}
-        if errors and not (partial and data):
-            raise self._graphql_error(errors)
-        return data
+        attempt = 0
+        while True:
+            result: dict[str, Any] = self.post("/graphql", json=body) or {}
+            errors = result.get("errors") or []
+            data: dict[str, Any] = result.get("data") or {}
+            if ignore is not None:
+                errors = [e for e in errors if not ignore(e, data)]
+            if not errors or (partial and data):
+                return data
+            err = self._graphql_error(errors)
+            if err.status_code == 429 and attempt < self._max_retries:
+                wait_ms = self._graphql_retry_ms(errors)
+                if wait_ms is None or wait_ms <= MAX_RATE_LIMIT_WAIT * 1000:
+                    time.sleep(wait_ms / 1000 if wait_ms is not None else self._backoff(attempt))
+                    attempt += 1
+                    continue
+            raise err
+
+    @classmethod
+    def _graphql_retry_ms(cls, errors: list[dict[str, Any]]) -> float | None:
+        """``retryAfterMs`` of the error that decides the status, when it carries one."""
+        first = next((e for e in errors if (e.get("extensions") or {}).get("code") in cls._GRAPHQL_STATUS), errors[0])
+        wait = (first.get("extensions") or {}).get("retryAfterMs")
+        if isinstance(wait, (int, float)) and not isinstance(wait, bool) and wait >= 0:
+            return float(wait)
+        return None
 
     def get_raw(self, path: str, *, params: dict[str, Any] | None = None) -> bytes:
         result: bytes = self.request("GET", path, params=params, raw=True)

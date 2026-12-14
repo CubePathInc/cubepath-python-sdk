@@ -111,6 +111,50 @@ def test_rate_limited_carries_retry_after_in_whole_seconds() -> None:
     assert caught.value.is_rate_limited() and caught.value.retry_after == 2
 
 
+def retrying_client(*answers: Any, max_retries: int = 2) -> tuple[CubePathClient, list[httpx.Request]]:
+    client, calls = make_client(*answers)
+    client._max_retries = max_retries
+    return client, calls
+
+
+def test_a_short_rate_limited_answer_is_retried_like_a_429(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr("cubepath.client.time.sleep", slept.append)
+    client, calls = retrying_client(
+        error("RATE_LIMITED", "busy", reason="busy", retryAfterMs=250), {"data": {"cdnTopUrls": []}}
+    )
+    client.cdn.get_metrics_top_urls(ZONE)
+    assert [c.url.path for c in calls] == ["/graphql", "/graphql"]
+    assert slept == [0.25]
+
+
+def test_rate_limited_is_raised_after_max_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr("cubepath.client.time.sleep", slept.append)
+    client, calls = retrying_client(error("RATE_LIMITED", "busy", retryAfterMs=1000), max_retries=2)
+    with pytest.raises(APIError) as caught:
+        client.cdn.get_metrics_top_urls(ZONE)
+    assert caught.value.is_rate_limited() and caught.value.retry_after == 1
+    assert len(calls) == 3 and slept == [1.0, 1.0]
+
+
+def test_a_long_rate_limited_wait_is_raised_instead_of_slept(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr("cubepath.client.time.sleep", slept.append)
+    client, calls = retrying_client(error("RATE_LIMITED", "budget", reason="budget", retryAfterMs=600_000))
+    with pytest.raises(APIError) as caught:
+        client.cdn.get_metrics_top_urls(ZONE)
+    assert caught.value.retry_after == 600 and len(calls) == 1 and slept == []
+
+
+def test_other_errors_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("cubepath.client.time.sleep", lambda _s: None)
+    client, calls = retrying_client(error("INTERNAL_ERROR"), {"data": {"cdnTopUrls": []}})
+    with pytest.raises(APIError):
+        client.cdn.get_metrics_top_urls(ZONE)
+    assert len(calls) == 1
+
+
 def test_visitor_permission_is_a_403_like_the_rest_route() -> None:
     client, _ = make_client(error("FORBIDDEN", "needs cdn_visitors:view", reason="visitor_permission"))
     with pytest.raises(APIError) as caught:
@@ -512,6 +556,67 @@ def test_kubernetes_errors_and_ranges() -> None:
     for given, expected in ranges.items():
         client.kubernetes.get_metrics("c1", given)
         assert sent(calls[-1])["variables"]["range"] == expected
+
+
+def k8s_node(name: str, vps: Any = None) -> dict[str, Any]:
+    return {
+        "name": name,
+        "allocatable": {"cpuM": 1000},
+        "metrics": {"start": 1, "end": 2, "step": 3, "series": [{"name": "ready", "unit": "RATIO", "points": [{"ts": 1, "value": 1}]}]},
+        "vps": vps,
+    }
+
+
+def vps_refusal(index: int) -> dict[str, Any]:
+    return {
+        "message": "This VPS is suspended",
+        "path": ["kubernetesCluster", "nodes", index, "vps"],
+        "extensions": {"code": "FORBIDDEN"},
+    }
+
+
+def test_a_refused_server_of_another_node_does_not_fail_the_node_read() -> None:
+    vps = {"metrics": {"series": [{"name": "cpu_usage", "unit": "RATIO", "points": [{"ts": 1, "value": 0.5}]}]}}
+    client, _ = make_client(
+        {"data": {"kubernetesCluster": {"nodes": [k8s_node("a"), k8s_node("b", vps)]}}, "errors": [vps_refusal(0)]}
+    )
+    m = client.kubernetes.get_node_metrics("c1", "b")
+    assert m.metrics["ready"] == [[1, 1]] and m.metrics["vps_cpu_usage"] == [[1, 0.5]]
+
+
+def test_the_refusal_of_the_node_asked_for_and_other_errors_are_kept() -> None:
+    data = {"kubernetesCluster": {"nodes": [k8s_node("a"), k8s_node("b")]}}
+    client, _ = make_client({"data": data, "errors": [vps_refusal(0)]})
+    with pytest.raises(APIError) as caught:
+        client.kubernetes.get_node_metrics("c1", "a")
+    assert caught.value.status_code == 403
+    down = {"message": "down", "path": ["kubernetesCluster", "nodes", 0, "metrics"], "extensions": {"code": "METRICS_UNAVAILABLE"}}
+    client, _ = make_client({"data": data, "errors": [vps_refusal(0), down]})
+    with pytest.raises(APIError) as caught:
+        client.kubernetes.get_node_metrics("c1", "b")
+    assert caught.value.status_code == 503
+
+
+def test_node_metrics_of_30d_on_a_cluster_of_9_nodes_is_a_400_query_too_complex() -> None:
+    # The budget is 24000 points and a node costs 2700 for 3h or more: the ninth node goes over and the
+    # null bubbles up to the cluster.
+    client, calls = make_client(
+        {
+            "data": {"kubernetesCluster": None},
+            "errors": [
+                {
+                    "message": "Query exceeds the metrics budget of 200 series-equivalents per request; "
+                    "ask for fewer resources, fewer metrics or a shorter range.",
+                    "path": ["kubernetesCluster", "nodes", 8, "vps", "metrics"],
+                    "extensions": {"code": "QUERY_TOO_COMPLEX"},
+                }
+            ],
+        }
+    )
+    with pytest.raises(APIError) as caught:
+        client.kubernetes.get_node_metrics("c1", "worker-1", "30d")
+    assert caught.value.status_code == 400 and "shorter range" in caught.value.detail
+    assert len(calls) == 1 and sent(calls[0])["variables"] == {"uuid": "c1", "range": "D30"}
 
 
 def test_usage_when_the_metrics_did_not_answer_keeps_the_nulls() -> None:
