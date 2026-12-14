@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from cubepath.client import _validate_path
 from cubepath.models.ai_gateway import (
     ChatCompletionChunk,
     ChatCompletionRequest,
@@ -90,6 +91,7 @@ class AIGatewayService:
         *,
         json: Any | None = None,
     ) -> Any:
+        _validate_path(path)
         url = f"{self._base_url}{path}"
         c = self._client
         last_error: Exception | None = None
@@ -131,6 +133,7 @@ class AIGatewayService:
         json: Any | None = None,
     ) -> Any:
         """Returns the httpx stream context manager (caller owns the lifecycle)."""
+        _validate_path(path)
         url = f"{self._base_url}{path}"
         c = self._client
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 import time
 from typing import Any
+from urllib.parse import unquote
 
 import httpx
 
@@ -22,6 +23,29 @@ DEFAULT_AI_GATEWAY_BASE_URL = "https://ai-gateway.cubepath.com"
 
 # Longest Retry-After (seconds) a 429 is retried for; a longer wait is raised to the caller.
 MAX_RATE_LIMIT_WAIT = 30
+
+
+def _validate_path(path: str) -> None:
+    """Refuse request paths that could be redirected to another endpoint.
+
+    Rejects a path that does not start with "/", has a "." or ".." segment (also percent-encoded),
+    or contains "#", a backslash, whitespace or a control character ("#", backslash and
+    controls also when percent-encoded).
+    A query string after the first "?" is not checked.
+    """
+    path_part = path.split("?", 1)[0]
+    if not path_part.startswith("/"):
+        raise ValueError(f"invalid request path {path!r}: must start with '/'")
+    for segment in path_part.split("/"):
+        if unquote(segment) in (".", ".."):
+            raise ValueError(f"invalid request path {path!r}: '.' and '..' segments are not allowed")
+    # Whitespace is refused only as typed; an encoded space (%20) is a legitimate id character.
+    for ch in path_part:
+        if ch in "#\\" or ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F:
+            raise ValueError(f"invalid request path {path!r}: contains a forbidden character")
+    for ch in unquote(path_part):
+        if ch in "#\\" or ord(ch) < 0x20 or ord(ch) == 0x7F:
+            raise ValueError(f"invalid request path {path!r}: contains a forbidden character")
 
 
 class CubePathClient:
@@ -172,6 +196,7 @@ class CubePathClient:
         multipart/form-data body instead of JSON. ``headers`` are added to the request headers.
         """
         extra_headers = headers
+        _validate_path(path)
         url = f"{self._base_url}{path}"
         last_error: Exception | None = None
 
