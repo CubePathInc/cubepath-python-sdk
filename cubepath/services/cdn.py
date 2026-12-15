@@ -216,14 +216,14 @@ class CDNService:
     def security_analytics(
         self, zone_uuid: str, by: str, params: CDNSecurityAnalyticsParams | None = None
     ) -> CDNSecurityTopResponse:
-        """Security events of the zone ranked by one dimension (see SECURITY_ANALYTICS_BY)."""
+        """Security events of the zone ranked by one dimension (see SECURITY_ANALYTICS_BY).
+
+        Each row's ``label`` is the readable one of the REST route (by rule the name of the rule or of the platform
+        protection, by reason the name of four reasons), resolved by the server: one GraphQL request, no rule read.
+        """
         document, variables, ctx = _gql.security_top_request(zone_uuid, by, params)
         data = self._client.graphql(document, variables)
-        rules: list[tuple[str, str]] | None = None
-        if by == "rule":
-            # GraphQL labels a rule with the name the edge gave it; REST showed the name of the rule of the zone.
-            rules = [(r.uuid, r.name) for r in [*self.list_rules(zone_uuid), *self.list_waf_rules(zone_uuid)]]
-        return CDNSecurityTopResponse.from_dict(_gql.shape_security_top(data, ctx, rules))
+        return CDNSecurityTopResponse.from_dict(_gql.shape_security_top(data, ctx))
 
     def security_timeline(
         self, zone_uuid: str, params: CDNSecurityTimelineParams | None = None

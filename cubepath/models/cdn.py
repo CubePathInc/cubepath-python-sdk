@@ -269,6 +269,8 @@ class CDNSecurityTimelineParams:
 class CDNSecurityTopRow:
     key: str = ""
     label: str = ""
+    """Readable name of the key, given by the server: by rule the name of the rule (text a member wrote) or of the
+    platform protection, by reason the name of the reason; the key when there is none (the organization by asn)."""
     events: int = 0
     blocked: int = 0
     challenged: int = 0

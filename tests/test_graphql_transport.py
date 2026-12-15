@@ -391,25 +391,66 @@ def test_security_analytics_filters_and_defaults() -> None:
     assert len(calls) == 1
 
 
-def test_security_analytics_by_rule_gives_the_name_of_the_rule_and_by_reason_its_label() -> None:
-    uuid = "0a1b2c3d-1111-4222-8333-444455556666"
+def test_security_analytics_labels_come_from_the_server() -> None:
+    """label is displayLabel as served: the SDK keeps no copy of the names and reads no rule of the zone."""
+    counters = {"events": 1, "blocked": 1, "challenged": 0, "monitored": 0, "rateLimited": 0}
+    unknown = {"kind": "unknown", "uuid": None, "name": None, "type": None}
     rows = [
-        {"key": "r0a1b2c3d_blk", "label": "r0a1b2c3d_blk"},
-        {"key": "rffffffff", "label": "rffffffff"},
-        {"key": "bf_js", "label": "bf_js"},
+        {
+            "key": "r0a1b2c3d_blk",
+            "label": "r0a1b2c3d_blk",
+            "displayLabel": "Block bots",
+            "resolvedRule": {
+                "kind": "customer",
+                "uuid": "0a1b2c3d-1111-4222-8333-444455556666",
+                "name": "Block bots",
+                "type": "firewall_ua",
+            },
+            **counters,
+        },
+        # A protection the platform adds later is named by the server alone.
+        {
+            "key": "bf_new",
+            "label": "bf_new",
+            "displayLabel": "Bot protection: new check",
+            "resolvedRule": {"kind": "system", "uuid": None, "name": "Bot protection: new check", "type": None},
+            **counters,
+        },
+        {"key": "rffffffff", "label": "rffffffff", "displayLabel": "rffffffff", "resolvedRule": unknown, **counters},
     ]
-    for row in rows:
-        row.update(events=1, blocked=1, challenged=0, monitored=0, rateLimited=0)
-    rule = {"uuid": uuid, "name": "Block bots", "rule_type": "waf"}
-    client, calls = make_client({"data": {"cdnSecurityTop": rows}}, [rule], [])
+    client, calls = make_client({"data": {"cdnSecurityTop": rows}})
     result = client.cdn.security_analytics(ZONE, "rule")
-    assert [r.label for r in result.data] == ["Block bots", "rffffffff", "Bot protection: browser signals"]
-    assert [c.url.path for c in calls] == ["/graphql", f"/cdn/zones/{ZONE}/rules", f"/cdn/zones/{ZONE}/waf-rules"]
-
-    client, calls = make_client(
-        {"data": {"cdnSecurityTop": [{**rows[0], "key": "bot_js_score", "label": "bot_js_score"}]}}
+    assert [r.label for r in result.data] == ["Block bots", "Bot protection: new check", "rffffffff"]
+    assert [r.key for r in result.data] == ["r0a1b2c3d_blk", "bf_new", "rffffffff"]
+    assert [c.url.path for c in calls] == ["/graphql"]
+    assert sent(calls[0])["query"] == (
+        "query CdnSecurityAnalyticsByRule($zoneUuid: ID!, $minutes: Int!, $by: CdnSecurityTopBy!, $limit: Int!) "
+        "{ cdnSecurityTop(zoneUuid: $zoneUuid, minutes: $minutes, by: $by, limit: $limit) { key label displayLabel "
+        "resolvedRule { kind uuid name type } events blocked challenged monitored rateLimited } }"
     )
+
+    by_reason = {"key": "bot_js_score", "label": "bot_js_score", "displayLabel": "Browser signals scored low"}
+    client, calls = make_client({"data": {"cdnSecurityTop": [{**by_reason, **counters}]}})
     assert client.cdn.security_analytics(ZONE, "reason").data[0].label == "Browser signals scored low"
+    assert len(calls) == 1
+    assert "query CdnSecurityAnalytics(" in sent(calls[0])["query"]
+    assert "resolvedRule" not in sent(calls[0])["query"]
+
+    by_asn = {"key": "64496", "label": "Example Networks", "displayLabel": "Example Networks"}
+    client, calls = make_client({"data": {"cdnSecurityTop": [{**by_asn, **counters}]}})
+    assert client.cdn.security_analytics(ZONE, "asn").data[0].label == "Example Networks"
+
+
+def test_security_analytics_by_rule_with_a_filter() -> None:
+    client, calls = make_client({"data": {"cdnSecurityTop": []}})
+    client.cdn.security_analytics(ZONE, "rule", CDNSecurityAnalyticsParams(action="monitored"))
+    assert sent(calls[0])["query"] == (
+        "query CdnSecurityAnalyticsByRule($zoneUuid: ID!, $minutes: Int!, $by: CdnSecurityTopBy!, $limit: Int!, "
+        "$filter: CdnSecurityTopFilter) { cdnSecurityTop(zoneUuid: $zoneUuid, minutes: $minutes, by: $by, "
+        "limit: $limit, filter: $filter) { key label displayLabel resolvedRule { kind uuid name type } events blocked "
+        "challenged monitored rateLimited } }"
+    )
+    assert sent(calls[0])["variables"]["filter"] == {"actions": ["monitored"]}
     assert len(calls) == 1
 
 

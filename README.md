@@ -146,7 +146,10 @@ What the answers do not have, because GraphQL does not carry it:
 - `get_metrics("...", "origin-servers")`: `origin_uuid`, `origin_name`, `enabled`, `is_backup`, `priority`, `weight`
   and `health_*` are `None` (REST joined them from the origins of the zone).
 - `security_analytics`: `domain`, `retention_days` and `visitor_data_visible` are empty; an unknown `rule_uuid` is no
-  longer a 404, it matches nothing. With `by="rule"` the SDK reads the rules of the zone to give each row its name.
+  longer a 404, it matches nothing. The `label` of each row is the REST one, named by the server in the same request
+  (`displayLabel`): by rule the name of the rule of the zone or of the platform protection, and the key when the rule
+  has none (a rule deleted since, `allow_methods`, `waf`); by reason the readable name of four reasons; the key or the
+  ASN organization otherwise. By rule it can be a name written by a member of the organization.
 - `capture_traffic`: `limit` above 20000 is refused by the server.
 - `list_event_deliveries`: `bucket_name` comes from one more GraphQL read.
 - `kubernetes.get_node_metrics`: `cpu_m` is the usage ratio of GraphQL times the allocatable millicores. It reads every

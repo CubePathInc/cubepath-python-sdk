@@ -1,5 +1,6 @@
 """Contract tests: every method moved from REST to GraphQL gives, for the recorded GraphQL answer, what the REST route
-answered (tests/fixtures/restshape, copied from testdata/restshape of cubepath-graphql, branch cdnlogs-f11-fixtures).
+answered (tests/fixtures/restshape, copied from testdata/restshape of cubepath-graphql by scripts/sync-restshape.sh;
+the last sync, of 2026-12-15 from branch cdnlogs-rule-labels, adds displayLabel and resolvedRule).
 
 Each fixture directory holds rest.request.json, rest.response.json, graphql.query.graphql, graphql.variables.json and
 graphql.response.json. The tests check three things per route: the SDK sends the fixture's document (same tokens) and
@@ -58,6 +59,7 @@ DIFFERENCES: dict[str, str] = {
         "milliseconds in cubepath-api (cdn_origin_metrics.py _row); the fixture has two decimals and milliseconds."
     ),
     "cdn-security-analytics": "retention_days and visitor_data_visible have no GraphQL field: 0 and False.",
+    "cdn-security-analytics-rule": "retention_days and visitor_data_visible have no GraphQL field: 0 and False.",
 }
 
 
@@ -188,6 +190,7 @@ def top_ja4(client: CubePathClient, req: dict[str, Any]) -> Any:
 CALLS: dict[str, Call] = {
     "cdn-metrics-top-ja4": top_ja4,
     "cdn-security-analytics": security_analytics,
+    "cdn-security-analytics-rule": security_analytics,
     "cdn-security-timeline": security_timeline,
     "ddos-traffic-capture": capture,
     "ddos-traffic-stats": stats,
@@ -202,6 +205,7 @@ CALLS: dict[str, Call] = {
 MODELS: dict[str, Callable[[Any], Any]] = {
     "cdn-metrics-top-ja4": CDNTopJa4Response.from_dict,
     "cdn-security-analytics": CDNSecurityTopResponse.from_dict,
+    "cdn-security-analytics-rule": CDNSecurityTopResponse.from_dict,
     "cdn-security-timeline": lambda d: [CDNSecurityTimelinePoint.from_dict(p) for p in d],
     "ddos-traffic-capture": DDoSTrafficCapture.from_dict,
     "ddos-traffic-stats": DDoSTrafficStats.from_dict,
@@ -226,7 +230,7 @@ def expected_rest(route: str) -> Any:
         for row in rest["data"]:
             row["share_pct"] = round(row["origin_requests"] * 100 / total, 1)
             row["last_seen"] = row["last_seen"].replace(".000Z", "Z")
-    if route == "cdn-security-analytics":
+    if route in ("cdn-security-analytics", "cdn-security-analytics-rule"):
         rest["retention_days"] = 0
         rest["visitor_data_visible"] = False
     return rest
@@ -253,7 +257,7 @@ def fixture_call(route: str) -> tuple[Any, Recorder]:
 
 
 def test_the_fixtures_of_this_sdk_are_all_covered() -> None:
-    assert len(IDS) == 33
+    assert len(IDS) == 34
     assert set(CALLS) <= set(IDS)
     assert {"cdn-metrics-summary", "cdn-metrics-bandwidth-region", "cdn-metrics-bandwidth-time"} <= set(IDS)
     assert set(DIFFERENCES) <= set(IDS)
@@ -280,6 +284,25 @@ def test_the_sdk_sends_the_fixture_document_and_variables(route: str) -> None:
         return
     assert tokens(sent["query"]) == tokens((FIXTURES / route / "graphql.query.graphql").read_text())
     assert sent["variables"] == variables
+
+
+def test_security_analytics_by_rule_takes_the_names_from_the_server() -> None:
+    """The label of each row is displayLabel: a rule of the zone, a protection of the platform, or the key when the rule
+    has no name (allow_methods, waf, a rule deleted since). One GraphQL request: the SDK reads no rule of the zone."""
+    route = "cdn-security-analytics-rule"
+    result, rec = fixture_call(route)
+    rows = read(route, "graphql.response.json")["data"]["cdnSecurityTop"]
+    assert len(rec.requests) == 1
+    assert [r.label for r in result.data] == [r["displayLabel"] for r in rows]
+    assert [r.label for r in result.data] == [
+        "Under attack",
+        "Block scanners",
+        "Bot protection: browser signals",
+        "allow_methods",
+        "waf",
+        "r0b0c0d0e_blk",
+    ]
+    assert any(r["label"] != r["displayLabel"] for r in rows)
 
 
 def test_summary_with_the_previous_period() -> None:

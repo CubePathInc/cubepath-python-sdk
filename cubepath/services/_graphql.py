@@ -743,65 +743,28 @@ SECURITY_ACTIONS = ("blocked", "challenged", "rate_limited", "monitored")
 DEFAULT_TIMELINE_BUCKET = 300
 MAX_TIMELINE_BUCKETS = 1500
 
+# The REST label is displayLabel, named by the server (rules of the zone, platform protections, readable reasons).
+# By rule the document is the one of the restshape fixture cdn-security-analytics-rule, which also asks for
+# resolvedRule; the REST answer has only the label.
 SECURITY_TOP_DOCUMENT = (
-    "query CdnSecurityAnalytics($zoneUuid: ID!, $minutes: Int!, $by: CdnSecurityTopBy!, $limit: Int!"
+    "query {operation}($zoneUuid: ID!, $minutes: Int!, $by: CdnSecurityTopBy!, $limit: Int!"
     "{filter_decl}) {{ cdnSecurityTop(zoneUuid: $zoneUuid, minutes: $minutes, by: $by, limit: $limit"
-    "{filter_arg}) {{ key label events blocked challenged monitored rateLimited }} }}"
+    "{filter_arg}) {{ key label displayLabel{rule_ref} events blocked challenged monitored rateLimited }} }}"
 )
+SECURITY_TOP_RULE_REF = " resolvedRule { kind uuid name type }"
 SECURITY_TIMELINE_DOCUMENT = (
     "query CdnSecurityTimeline($zoneUuid: ID!, $minutes: Int!, $bucketSeconds: Int!{filter_decl}) "
     "{{ cdnSecurityTimeline(zoneUuid: $zoneUuid, minutes: $minutes, bucketSeconds: $bucketSeconds{filter_arg}) "
     "{{ ts blocked challenged monitored rateLimited }} }}"
 )
 
-# Mirrors cubepath-api utils/cdn_security.py: the readable names of the edge causes.
-MANAGED_RULES = {
-    "attack_live": "Under attack",
-    "bf_tool": "Bot protection: known scripting tool",
-    "bf_chr": "Bot protection: browser without client hints",
-    "bf_chr_any": "Bot protection: browser without Accept",
-    "bf_nav": "Bot protection: browser without Accept-Language",
-    "bf_fake": "Bot protection: fake search crawler",
-    "ai_ua": "AI crawlers",
-    "rep_fh1": "FireHOL level1",
-    "rep_tor": "Tor exit nodes",
-    "rep_off": "CubePath offenders",
-    "rep_host": "Hosting networks",
-    "bf_js": "Bot protection: browser signals",
-    "bf_ja4": "Bot protection: browser fingerprint mismatch",
-    "bf_nojs": "Bot protection: no browser signals",
-}
-REASON_LABELS = {
-    "rep_firehol": "Listed by FireHOL level1",
-    "bot_js_score": "Browser signals scored low",
-    "bot_ja4_mismatch": "Browser fingerprint does not match its User-Agent",
-    "bot_no_score": "No browser signals after several pages",
-}
-_MATCHER_RE = re.compile(r"^r([0-9a-f]{8}|[0-9a-f]{32})(_blk)?$")
-
 
 def matcher_names(rule_uuid: str) -> list[str]:
-    """The four names the edge can give a rule: the short and the long base, each with and without ``_blk``."""
+    """The four names the edge can give a rule, for the ``ruleNames`` of the ``rule_uuid`` filter: the short and the
+    long base, each with and without ``_blk``."""
     clean = rule_uuid.replace("-", "").lower()
     bases = [f"r{clean[:8]}", f"r{clean}"]
     return bases + [f"{b}_blk" for b in bases]
-
-
-def rule_name(key: str, rules: list[tuple[str, str]]) -> str | None:
-    """The name of the rule of the zone (``(uuid, name)`` pairs) a matcher of the edge refers to."""
-    if key in MANAGED_RULES:
-        return MANAGED_RULES[key]
-    match = _MATCHER_RE.match(key)
-    if not match:
-        return None
-    ident = match.group(1)
-    if len(ident) == 32:
-        found = [name for uuid, name in rules if uuid.replace("-", "").lower() == ident]
-    else:
-        found = [name for uuid, name in rules if uuid.replace("-", "").lower()[:8] == ident]
-        if len(found) != 1:  # two rules sharing the prefix: the short name is not a guess
-            return None
-    return found[0] if found else None
 
 
 def security_filter(action: str, reason: str, rule_uuid: str) -> dict[str, Any] | None:
@@ -830,35 +793,33 @@ def security_top_request(zone_uuid: str, by: str, params: Any) -> tuple[str, dic
     )
     if sec_filter is not None:
         variables["filter"] = sec_filter
+    by_rule = by == "rule"
     document = SECURITY_TOP_DOCUMENT.format(
+        operation="CdnSecurityAnalyticsByRule" if by_rule else "CdnSecurityAnalytics",
         filter_decl=", $filter: CdnSecurityTopFilter" if sec_filter else "",
         filter_arg=", filter: $filter" if sec_filter else "",
+        rule_ref=SECURITY_TOP_RULE_REF if by_rule else "",
     )
     return document, variables, {"zone_uuid": zone_uuid, "period_minutes": minutes, "by": by}
 
 
-def shape_security_top(
-    data: dict[str, Any], ctx: dict[str, Any], rules: list[tuple[str, str]] | None = None
-) -> dict[str, Any]:
-    rows = []
-    for row in _rows(data, "cdnSecurityTop"):
-        label = row["label"]
-        if ctx["by"] == "rule":
-            label = rule_name(row["key"], rules or []) or label
-        elif ctx["by"] == "reason":
-            label = REASON_LABELS.get(row["key"], label)
-        rows.append(
+def shape_security_top(data: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+    """The REST answer: its ``label`` is ``displayLabel`` (``label`` of GraphQL is the key the edge wrote)."""
+    return {
+        **ctx,
+        "data": [
             {
                 "key": row["key"],
-                "label": label,
+                "label": row["displayLabel"],
                 "events": row["events"],
                 "blocked": row["blocked"],
                 "challenged": row["challenged"],
                 "monitored": row["monitored"],
                 "rate_limited": row["rateLimited"],
             }
-        )
-    return {**ctx, "data": rows}
+            for row in _rows(data, "cdnSecurityTop")
+        ],
+    }
 
 
 def timeline_request(zone_uuid: str, params: Any) -> tuple[str, dict[str, Any]]:

@@ -109,6 +109,7 @@ def test_security_analytics_and_timeline() -> None:
                     {
                         "key": "k",
                         "label": "l",
+                        "displayLabel": "l",
                         "events": 10,
                         "blocked": 4,
                         "challenged": 3,
