@@ -1,10 +1,13 @@
 """Security analytics against answers captured from the live API on 2026-12-15 (10080 minutes, by reason and by rule):
 the REST answer is what the SDK must give. The counters of the GraphQL answers are as served; that server did not have
 ``displayLabel`` and ``resolvedRule`` yet, so the two fields are written here as the contract of cubepath-graphql gives
-them for these keys (schema/schema.graphql, CdnSecurityTopRow and CdnRuleRef).
+them for these keys (schema/schema.graphql, CdnSecurityTopRow and CdnRuleRef). These tests hold that the SDK gives
+``displayLabel`` back as the label; that ``displayLabel`` is the REST label is held by cubepath-graphql, which computes
+it, and by the live smoke once it serves the field.
 
-The zone is the made-up one of the fixtures. ``domain``, ``retention_days`` and ``visitor_data_visible`` have no GraphQL
-field: the SDK gives "", 0 and False.
+The zone is the made-up one of the fixtures. ``domain`` and ``retention_days`` have no GraphQL field: the SDK gives ""
+and 0. ``visitor_data_visible`` is True by ip, user_agent and ja4, which the server refuses without cdn_visitors:view,
+and False by the other dimensions (REST answered True for each of them to that token).
 """
 
 from __future__ import annotations
@@ -13,8 +16,9 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 
-from cubepath import CubePathClient
+from cubepath import APIError, CubePathClient
 from cubepath.models import CDNSecurityAnalyticsParams, CDNSecurityTopResponse
 
 ZONE = "3f0c9b1e-5a6d-4c7e-9f21-0a1b2c3d4e5f"
@@ -70,11 +74,12 @@ def graphql_row(row: tuple[Any, ...], resolved: dict[str, Any] | None = None) ->
     return out
 
 
-def rest_answer(by: str, rows: list[tuple[Any, ...]]) -> dict[str, Any]:
+def rest_answer(by: str, rows: list[tuple[Any, ...]], visible: bool = False) -> dict[str, Any]:
     return {
         "zone_uuid": ZONE,
         "period_minutes": 10080,
         "by": by,
+        "visitor_data_visible": visible,
         "data": [
             {
                 "key": key,
@@ -113,3 +118,39 @@ def test_by_rule_gives_the_rest_labels_with_one_request() -> None:
     sent = json.loads(calls[0].content)
     assert sent["variables"] == {"zoneUuid": ZONE, "minutes": 10080, "by": "RULE", "limit": 20}
     assert "displayLabel resolvedRule { kind uuid name type }" in sent["query"]
+
+
+def test_visitor_groups_say_the_visitor_is_visible() -> None:
+    """By ip, user_agent and ja4 REST answered visitor_data_visible true (and a 403 without cdn_visitors:view); GraphQL
+    refuses those groups without the permission too, so an answer says it. The keys are made up: the live ones are
+    visitor data."""
+    rows = {
+        "ip": [("192.0.2.10", "192.0.2.10", 3, 3, 0, 0, 0)],
+        "user_agent": [("curl/8.5.0", "curl/8.5.0", 26, 26, 0, 0, 0)],
+        "ja4": [("t13d1516h2_8daaf6152771_02713d6af862", "t13d1516h2_8daaf6152771_02713d6af862", 5, 0, 5, 0, 0)],
+    }
+    for by, by_rows in rows.items():
+        client, calls = client_for({"data": {"cdnSecurityTop": [graphql_row(r) for r in by_rows]}})
+        result = client.cdn.security_analytics(ZONE, by, CDNSecurityAnalyticsParams(minutes=10080))
+        assert result == CDNSecurityTopResponse.from_dict(rest_answer(by, by_rows, visible=True)), by
+        assert result.visitor_data_visible is True and len(calls) == 1
+
+    client, _ = client_for({"data": {"cdnSecurityTop": [graphql_row(r) for r in BY_REASON]}})
+    assert client.cdn.security_analytics(ZONE, "reason").visitor_data_visible is False
+
+
+def test_a_visitor_group_without_the_permission_is_a_403() -> None:
+    forbidden = {
+        "data": None,
+        "errors": [
+            {
+                "message": "Visitor data requires the cdn_visitors:view permission.",
+                "path": ["cdnSecurityTop"],
+                "extensions": {"code": "FORBIDDEN", "reason": "visitor_permission", "field": "by"},
+            }
+        ],
+    }
+    client, calls = client_for(forbidden)
+    with pytest.raises(APIError) as caught:
+        client.cdn.security_analytics(ZONE, "ip")
+    assert caught.value.status_code == 403 and len(calls) == 1

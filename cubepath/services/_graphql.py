@@ -739,6 +739,9 @@ def shape_waf_events(data: dict[str, Any]) -> dict[str, Any]:
 # ── CDN security analytics ───────────────────────────────────────────────────
 
 SECURITY_BY = ("reason", "rule", "ip", "asn", "country", "path", "user_agent", "pop", "ja4")
+# Groups of visitor data: the server refuses them without cdn_visitors:view (FORBIDDEN, a 403, as REST did), so an
+# answer by one of them says the caller sees the visitor. By the other dimensions the schema does not say.
+SECURITY_VISITOR_BY = ("ip", "user_agent", "ja4")
 SECURITY_ACTIONS = ("blocked", "challenged", "rate_limited", "monitored")
 DEFAULT_TIMELINE_BUCKET = 300
 MAX_TIMELINE_BUCKETS = 1500
@@ -800,7 +803,13 @@ def security_top_request(zone_uuid: str, by: str, params: Any) -> tuple[str, dic
         filter_arg=", filter: $filter" if sec_filter else "",
         rule_ref=SECURITY_TOP_RULE_REF if by_rule else "",
     )
-    return document, variables, {"zone_uuid": zone_uuid, "period_minutes": minutes, "by": by}
+    ctx = {
+        "zone_uuid": zone_uuid,
+        "period_minutes": minutes,
+        "by": by,
+        "visitor_data_visible": by in SECURITY_VISITOR_BY,
+    }
+    return document, variables, ctx
 
 
 def shape_security_top(data: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:

@@ -290,7 +290,10 @@ class CDNSecurityTopResponse:
     period_minutes: int = 0
     by: str = ""
     retention_days: int = 0
+    """0: GraphQL does not give the retention of the security log (REST answered 30)."""
     visitor_data_visible: bool = False
+    """True by ip, user_agent and ja4, which the server refuses (403) without cdn_visitors:view; False by the other
+    dimensions, whatever the permission (GraphQL does not say it there)."""
     data: list[CDNSecurityTopRow] = field(default_factory=list)
 
     @classmethod

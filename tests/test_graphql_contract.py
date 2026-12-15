@@ -58,8 +58,13 @@ DIFFERENCES: dict[str, str] = {
         "the zone by REST: GraphQL has none of them, they are None. share_pct has one decimal and last_seen has no "
         "milliseconds in cubepath-api (cdn_origin_metrics.py _row); the fixture has two decimals and milliseconds."
     ),
-    "cdn-security-analytics": "retention_days and visitor_data_visible have no GraphQL field: 0 and False.",
-    "cdn-security-analytics-rule": "retention_days and visitor_data_visible have no GraphQL field: 0 and False.",
+    "cdn-security-analytics": (
+        "retention_days and visitor_data_visible have no GraphQL field: 0, and False by reason (only a group of "
+        "visitor data, which the server refuses without cdn_visitors:view, says it is True)."
+    ),
+    "cdn-security-analytics-rule": (
+        "retention_days and visitor_data_visible have no GraphQL field: 0, and False by rule."
+    ),
 }
 
 
