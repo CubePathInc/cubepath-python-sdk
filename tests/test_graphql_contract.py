@@ -305,8 +305,11 @@ def test_summary_without_the_comparison_through_the_client() -> None:
     answer["data"]["cdnSummary"].pop("delta")
     client, rec = client_for([answer])
     result = client.cdn.get_metrics_summary(zone_of(request), CDNMetricsParams(minutes=30))
-    expected = {k: v for k, v in read(route, "rest.response.json").items() if k not in ("domain", "previous", "delta")}
+    # Without the comparison REST answers "previous": null and "delta": null; the keys are there.
+    expected = {k: v for k, v in read(route, "rest.response.json").items() if k != "domain"}
+    expected["previous"] = expected["delta"] = None
     assert result == expected
+    assert result["previous"] is None and result["delta"] is None
     assert rec.sent[0]["variables"] == {"zoneUuid": zone_of(request), "minutes": 30}
     assert "previous" not in rec.sent[0]["query"] and "compare" not in rec.sent[0]["query"]
 

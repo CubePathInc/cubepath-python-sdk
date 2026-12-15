@@ -186,6 +186,9 @@ def _summary(row: Any, ctx: dict[str, Any]) -> dict[str, Any]:
         if key in ("from", "to", "previous", "delta"):
             continue
         out[_snake(key)] = value
+    # REST always has both keys: null without the comparison, or when the period before is out of the retention.
+    out["previous"] = None
+    out["delta"] = None
     if row.get("previous") is not None:
         previous = row["previous"]
         out["previous"] = {
@@ -265,11 +268,11 @@ def _status_series(rows: Any, ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 def _percentiles(row: dict[str, Any]) -> dict[str, Any]:
-    """REST gives null where there are no samples; GraphQL gives 0."""
+    """In ms with two decimals, as REST rounded them; REST gives null where there are no samples, GraphQL gives 0."""
     empty = not row["samples"]
     return {
         "samples": row["samples"],
-        **{f"{p}_ms": None if empty else row[p] for p in ("p50", "p95", "p99")},
+        **{f"{p}_ms": None if empty else round(float(row[p]), 2) for p in ("p50", "p95", "p99")},
     }
 
 

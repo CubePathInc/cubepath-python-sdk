@@ -137,7 +137,8 @@ up to `max_retries` when the wait is 30 s or less. There is no fallback to the R
 
 What the answers do not have, because GraphQL does not carry it:
 
-- `get_metrics`: no `domain` and no `from`/`to` (the summary keeps them). `metric_type` is one of summary, requests,
+- `get_metrics`: no `domain` and no `from`/`to` (the summary keeps them; its `previous` and `delta` are `None`, as REST
+  answered without `compare`, which the SDK does not send). `metric_type` is one of summary, requests,
   bandwidth, cache, status-codes, status-series, top-urls, top-countries, top-asn, top-user-agents, top-ja4, top-ips,
   top-referers, top-cached-urls, top-uncached-urls, blocked, latency, latency-timeseries, origin, origin-servers,
   origin-timeseries, pops, file-extensions, waf and waf/events (`min_score` and `limit` filter the events; `client_ip` is
@@ -155,6 +156,9 @@ What the answers do not have, because GraphQL does not carry it:
 - `managed_databases.get_metrics`: `time_range` is one of 1h, 3h, 6h, 12h, 24h, 3d, 7d or 30d (REST took any `<n>h` or
   `<n>d`; another value raises a 400 without a request); an unknown metric name is a 400 from the server; with the metrics
   store down it is a 503 where REST answered empty series; the result has `step`.
+- Same values, another form: `get_metrics` requests, bandwidth and status-series carry `period_minutes`, which the REST
+  answer no longer has; a whole number can be an `int` where REST gave a `float` (`0` for `0.0`); an unknown event
+  destination of `list_event_deliveries` is a 404 `Resource not found.` (REST: `Event destination not found`).
 
 ## Requirements
 
