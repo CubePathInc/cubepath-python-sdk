@@ -8,7 +8,12 @@ import pytest
 
 from cubepath import CubePathClient
 from cubepath.exceptions import APIError
-from cubepath.models import CreateFirewallGroupRequest, UpdateFirewallGroupRequest, VPSFirewallGroupsRequest
+from cubepath.models import (
+    CloneFirewallGroupRequest,
+    CreateFirewallGroupRequest,
+    UpdateFirewallGroupRequest,
+    VPSFirewallGroupsRequest,
+)
 
 UUID = "3f2a8c10-1b2c-4d3e-8f90-a1b2c3d4e5f6"
 
@@ -55,6 +60,21 @@ def test_create_firewall_group_sends_project_id_in_query() -> None:
     assert "project_id" not in body(calls[0])
     with pytest.raises(ValueError):
         client.firewall.create(CreateFirewallGroupRequest(name="web"))
+
+
+def test_firewall_clone_sends_only_the_given_fields() -> None:
+    client, calls = make_client(
+        {"POST /firewall/groups/5/clone": {"id": 6, "project_id": 14, "name": "web", "enabled": True, "rules": []}}
+    )
+    group = client.firewall.clone("5", CloneFirewallGroupRequest(project_id=14, name="web"))
+    assert calls[0].method == "POST" and calls[0].url.path == "/firewall/groups/5/clone"
+    assert not calls[0].url.query
+    assert body(calls[0]) == {"project_id": 14, "name": "web"}
+    assert group.id == 6 and group.project_id == 14
+    # Without a request, or an empty one, the API picks the project of the source and the name.
+    client.firewall.clone("5")
+    client.firewall.clone("5", CloneFirewallGroupRequest())
+    assert body(calls[1]) == {} and body(calls[2]) == {}
 
 
 def test_firewall_update_uses_put_and_get_uses_list() -> None:

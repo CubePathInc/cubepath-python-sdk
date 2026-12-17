@@ -8,6 +8,7 @@ __all__ = [
     "FirewallRule",
     "CreateFirewallGroupRequest",
     "UpdateFirewallGroupRequest",
+    "CloneFirewallGroupRequest",
     "VPSFirewallGroupsRequest",
     "VPSFirewallGroupsResponse",
 ]
@@ -87,6 +88,27 @@ class UpdateFirewallGroupRequest:
             d["rules"] = [r.to_dict() for r in self.rules]
         if self.enabled is not None:
             d["enabled"] = self.enabled
+        return d
+
+
+@dataclass
+class CloneFirewallGroupRequest:
+    """Both fields are optional.
+
+    Without ``project_id`` the copy goes to the project of the source group. Without ``name`` it keeps the
+    source name when it goes to another project and the name is free there; otherwise it is named
+    ``"<name> (copy)"``, ``"<name> (copy 2)"``...
+    """
+
+    project_id: int | str | None = None
+    name: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {}
+        if self.project_id is not None and self.project_id != "":
+            d["project_id"] = self.project_id
+        if self.name:
+            d["name"] = self.name
         return d
 
 

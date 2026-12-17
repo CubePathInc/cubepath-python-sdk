@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from cubepath.exceptions import APIError
 from cubepath.models.firewall import (
+    CloneFirewallGroupRequest,
     CreateFirewallGroupRequest,
     FirewallGroup,
     UpdateFirewallGroupRequest,
@@ -45,6 +46,17 @@ class FirewallService:
 
     def delete(self, group_id: str) -> None:
         self._client.delete(f"/firewall/groups/{group_id}")
+
+    def clone(self, group_id: str, req: CloneFirewallGroupRequest | None = None) -> FirewallGroup:
+        """Copy a group, with its rules and enabled flag, into a project of the same organization.
+
+        Without a request the copy stays in the project of the source group. The copy is not assigned to any
+        server: a VPS or Bare Metal server only uses groups of its own project, so cloning is how a group is
+        reused in another project.
+        """
+        body = (req or CloneFirewallGroupRequest()).to_dict()
+        data: dict[str, Any] = self._client.post(f"/firewall/groups/{group_id}/clone", json=body)
+        return FirewallGroup.from_dict(data)
 
     def assign_to_vps(self, vps_id: str, req: VPSFirewallGroupsRequest) -> VPSFirewallGroupsResponse:
         """Replace the firewall groups of a VPS (at most 10, in priority order).
