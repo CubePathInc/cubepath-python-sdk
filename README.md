@@ -761,6 +761,11 @@ from cubepath.models import AlertActionRequest, CreateAlertRequest, CreateNotifi
 channel = client.alerts.create_notificator(CreateNotificatorRequest(
     name="ops", type="slack", config={"webhook_url": "https://hooks.slack.com/services/..."},
 ))
+# Other channel types take their settings in `config` (the API stores the secret ones encrypted and
+# returns them masked): PagerDuty {"routing_key", "region"}, Squadcast / Better Stack / Teams /
+# signed_webhook {"webhook_url"}, Telegram {"bot_token", "chat_id"}.
+# client.alerts.list_notificator_types() lists the types and their settings;
+# client.alerts.rotate_notificator_secret(id) renews the signing secret of a signed_webhook channel.
 alert = client.alerts.create(CreateAlertRequest(
     project_id=12,
     name="High CPU",

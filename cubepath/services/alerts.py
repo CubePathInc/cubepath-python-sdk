@@ -12,6 +12,8 @@ from cubepath.models.alerts import (
     CreateAlertRequest,
     CreateNotificatorRequest,
     Notificator,
+    NotificatorSecretRotation,
+    NotificatorTypeInfo,
     UpdateAlertRequest,
     UpdateNotificatorRequest,
 )
@@ -45,7 +47,18 @@ class AlertService:
         return Notificator.from_dict(data)
 
     def delete_notificator(self, notificator_id: str) -> None:
+        """Fails while an alert still uses the channel, or while a channel of an on-call tool has an open incident."""
         self._client.delete(f"/triggers/notificators/{notificator_id}")
+
+    def list_notificator_types(self) -> list[NotificatorTypeInfo]:
+        """The channel types and the settings of each one."""
+        data: dict[str, Any] = self._client.get("/triggers/notificators/types")
+        return [NotificatorTypeInfo.from_dict(t) for t in data.get("types", [])]
+
+    def rotate_notificator_secret(self, notificator_id: str) -> NotificatorSecretRotation:
+        """New signing secret of a signed_webhook channel. It is returned once; the previous one works for 24 hours."""
+        data: dict[str, Any] = self._client.post(f"/triggers/notificators/{notificator_id}/rotate-secret")
+        return NotificatorSecretRotation.from_dict(data)
 
     # ── Alerts ───────────────────────────────────────────────────
 

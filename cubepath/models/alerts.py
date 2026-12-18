@@ -4,7 +4,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 __all__ = [
+    "NOTIFICATOR_TYPES",
     "Notificator",
+    "NotificatorTypeInfo",
+    "NotificatorSecretRotation",
     "CreateNotificatorRequest",
     "UpdateNotificatorRequest",
     "AlertActionRequest",
@@ -32,18 +35,38 @@ def _simple(cls: Any, data: dict[str, Any] | None) -> Any:
 
 # ── Notification channels ────────────────────────────────────────
 
+NOTIFICATOR_TYPES = (
+    "email",
+    "slack",
+    "discord",
+    "pagerduty",
+    "squadcast",
+    "betterstack",
+    "signed_webhook",
+    "teams",
+    "telegram",
+)
+"""Channel types at the time of writing. The API may add more: ``AlertService.list_notificator_types()`` returns the
+current list, and ``type`` accepts any text."""
+
 
 @dataclass
 class Notificator:
     id: str = ""
     name: str = ""
     type: str = ""
-    """slack, discord or email."""
+    """One of NOTIFICATOR_TYPES (email, slack, discord, pagerduty, squadcast, betterstack, signed_webhook, teams,
+    telegram), or a type the API added later."""
     config: dict[str, Any] = field(default_factory=dict)
-    """Slack and Discord webhook URLs are masked when read back."""
+    """Public settings as saved. Secret settings (webhook URLs, routing keys, bot tokens) are masked in every
+    response; send the mask back, or leave the setting out, to keep the stored value."""
     enabled: bool = True
     created_at: str = ""
     updated_at: str = ""
+    signing_secret: str | None = None
+    """Only on a new signed_webhook channel: its signing secret, shown once. Store it then."""
+    warnings: list[str] = field(default_factory=list)
+    """Advice about what was saved, for example a Teams URL outside Microsoft domains."""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Notificator:
@@ -55,9 +78,20 @@ class Notificator:
 class CreateNotificatorRequest:
     name: str
     type: str
-    """slack, discord or email."""
+    """One of NOTIFICATOR_TYPES."""
     config: dict[str, Any] = field(default_factory=dict)
-    """{"webhook_url": "https://..."} for slack and discord; email needs none (the account email is used)."""
+    """One flat dict of text settings; the API stores the secret ones encrypted.
+
+    - slack, discord, squadcast, betterstack, teams: ``{"webhook_url": "https://..."}``
+    - pagerduty: ``{"routing_key": "<32 characters>", "region": "us" | "eu"}``
+    - signed_webhook: ``{"webhook_url": "https://..."}`` and optionally ``auth_token``; the signing secret is created
+      by the API and returned once in ``Notificator.signing_secret``
+    - telegram: ``{"bot_token": "...", "chat_id": "..."}``
+    - email needs none (the account email is used)
+
+    pagerduty, squadcast, betterstack and signed_webhook also take ``severity`` (auto, critical, error, warning,
+    info) and all but slack, discord and email take ``lang`` (en or es). ``AlertService.list_notificator_types()``
+    gives the exact settings of each type."""
     enabled: bool = True
 
     def to_dict(self) -> dict[str, Any]:
@@ -68,6 +102,7 @@ class CreateNotificatorRequest:
 class UpdateNotificatorRequest:
     name: str | None = None
     config: dict[str, Any] | None = None
+    """Only what you send changes: a secret you leave out, or send masked, keeps its value."""
     enabled: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -79,6 +114,45 @@ class UpdateNotificatorRequest:
         if self.enabled is not None:
             d["enabled"] = self.enabled
         return d
+
+
+@dataclass
+class NotificatorTypeInfo:
+    """A type of notification channel, from ``GET /triggers/notificators/types``."""
+
+    id: str = ""
+    label: dict[str, str] = field(default_factory=dict)
+    group: str = ""
+    """messaging, oncall or generic."""
+    fields: list[dict[str, Any]] = field(default_factory=list)
+    """Settings: name, secret, required, kind, enum, default, min_len, max_len, pattern, help, generated."""
+    supports_resolve: bool = False
+    """True when a recovery closes the incident at the provider."""
+    supports_events: bool = False
+    needs_plan: bool = False
+    test: dict[str, Any] = field(default_factory=dict)
+    """steps (2 when the test opens and then closes an incident) and may_notify_oncall."""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> NotificatorTypeInfo:
+        result: NotificatorTypeInfo = _simple(cls, data)
+        return result
+
+
+@dataclass
+class NotificatorSecretRotation:
+    """Answer of ``AlertService.rotate_notificator_secret``. The new secret is shown only here."""
+
+    id: str = ""
+    type: str = ""
+    config: dict[str, Any] = field(default_factory=dict)
+    signing_secret: str = ""
+    """The previous secret keeps working for 24 hours."""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> NotificatorSecretRotation:
+        result: NotificatorSecretRotation = _simple(cls, data)
+        return result
 
 
 # ── Alerts ───────────────────────────────────────────────────────

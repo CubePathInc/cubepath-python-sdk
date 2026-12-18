@@ -8,6 +8,7 @@ import pytest
 
 from cubepath import CubePathClient
 from cubepath.models import (
+    NOTIFICATOR_TYPES,
     AlertActionRequest,
     CreateAlertRequest,
     CreateDDoSFirewallRuleRequest,
@@ -379,6 +380,53 @@ def test_ddos_traffic_capture() -> None:
 
 
 # ── Cloud alerts ─────────────────────────────────────────────────
+
+
+def test_notificator_channel_types() -> None:
+    client, calls = make_client(
+        {
+            "POST /triggers/notificators/": {
+                "id": "n1",
+                "name": "hook",
+                "type": "signed_webhook",
+                "config": {"webhook_url": "https://example.com/***abcd"},
+                "signing_secret": "whsec_abc",
+                "warnings": [],
+            },
+            "GET /triggers/notificators/types": {
+                "version": 1,
+                "types": [
+                    {
+                        "id": "pagerduty",
+                        "label": {"en": "PagerDuty"},
+                        "group": "oncall",
+                        "fields": [{"name": "routing_key", "secret": True, "required": True, "kind": "text"}],
+                        "supports_resolve": True,
+                        "supports_events": False,
+                        "test": {"steps": 2, "may_notify_oncall": True},
+                    }
+                ],
+            },
+            "POST /triggers/notificators/n1/rotate-secret": {
+                "id": "n1",
+                "type": "signed_webhook",
+                "config": {},
+                "signing_secret": "whsec_new",
+            },
+        }
+    )
+    a = client.alerts
+    assert "pagerduty" in NOTIFICATOR_TYPES and "signed_webhook" in NOTIFICATOR_TYPES
+    created = a.create_notificator(
+        CreateNotificatorRequest(name="hook", type="signed_webhook", config={"webhook_url": "https://example.com/h"})
+    )
+    assert created.signing_secret == "whsec_abc" and created.warnings == []
+    types = a.list_notificator_types()
+    assert calls[1].method == "GET" and calls[1].url.path == "/triggers/notificators/types"
+    assert types[0].id == "pagerduty" and types[0].supports_resolve and types[0].test["steps"] == 2
+    rotation = a.rotate_notificator_secret("n1")
+    assert calls[2].method == "POST" and calls[2].url.path == "/triggers/notificators/n1/rotate-secret"
+    assert rotation.signing_secret == "whsec_new"
 
 
 def test_alerts() -> None:
