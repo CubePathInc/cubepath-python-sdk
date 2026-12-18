@@ -129,7 +129,6 @@ class NotificatorTypeInfo:
     supports_resolve: bool = False
     """True when a recovery closes the incident at the provider."""
     supports_events: bool = False
-    needs_plan: bool = False
     test: dict[str, Any] = field(default_factory=dict)
     """steps (2 when the test opens and then closes an incident) and may_notify_oncall."""
 
