@@ -63,7 +63,7 @@ class Notificator:
     enabled: bool = True
     created_at: str = ""
     updated_at: str = ""
-    signing_secret: str | None = None
+    signing_secret: str | None = field(default=None, repr=False)
     """Only on a new signed_webhook channel: its signing secret, shown once. Store it then."""
     warnings: list[str] = field(default_factory=list)
     """Advice about what was saved, for example a Teams URL outside Microsoft domains."""
@@ -146,7 +146,7 @@ class NotificatorSecretRotation:
     id: str = ""
     type: str = ""
     config: dict[str, Any] = field(default_factory=dict)
-    signing_secret: str = ""
+    signing_secret: str = field(default="", repr=False)
     """The previous secret keeps working for 24 hours."""
 
     @classmethod
