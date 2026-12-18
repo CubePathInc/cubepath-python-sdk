@@ -136,7 +136,11 @@ class ManagedDatabase:
     replicas: int = 0
     protected: bool = False
     allowed_cidrs: list[str] | None = None
-    """Networks that can connect; None means any address."""
+    """Networks typed for this database; None when none were typed."""
+    allowed_cidr_lists: list[str] = field(default_factory=list)
+    """Uuids of the Managed Lists of kind ip that also allow connections."""
+    allowed_cidrs_effective: list[str] | None = None
+    """What the firewall applies: the typed networks plus the items of the lists. None means any address."""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ManagedDatabase:
@@ -273,7 +277,10 @@ class CreateManagedDatabaseRequest:
     backup: ManagedDatabaseBackupConfig | None = None
     allowed_cidrs: list[str] | None = None
     """Networks that can connect (IPv4 or IPv6 CIDR, at most 32; private, loopback, link-local and carrier-grade NAT
-    ranges are refused). None leaves the database open to any address."""
+    ranges are refused). None, with no lists, leaves the database open to any address."""
+    allowed_cidr_lists: list[str] | None = None
+    """Uuids of your own Managed Lists of kind ip (at most 10); their items are allowed as well. Typed networks plus
+    items are at most 32."""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -291,6 +298,8 @@ class CreateManagedDatabaseRequest:
             d["backup"] = self.backup.to_dict()
         if self.allowed_cidrs is not None:
             d["allowed_cidrs"] = self.allowed_cidrs
+        if self.allowed_cidr_lists is not None:
+            d["allowed_cidr_lists"] = self.allowed_cidr_lists
         return d
 
 
@@ -315,10 +324,13 @@ class UpdateManagedDatabaseRequest:
     label: str | None = None
     backup: ManagedDatabaseBackupPolicyUpdate | None = None
     allowed_cidrs: list[str] | None = None
-    """Replaces the networks that can connect; it must not be empty. To open the database to any address again, set
+    """Replaces the typed networks that can connect; it must not be empty. To clear the typed part, set
     open_to_any_address."""
     open_to_any_address: bool = False
-    """Sends allowed_cidrs as an explicit null."""
+    """Sends allowed_cidrs as an explicit null (clears the typed networks; the database opens to any address only when
+    no list is left either)."""
+    allowed_cidr_lists: list[str] | None = None
+    """Replaces the Managed Lists (uuids, at most 10). An empty list clears them; None keeps them."""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {}
@@ -332,6 +344,8 @@ class UpdateManagedDatabaseRequest:
             d["allowed_cidrs"] = self.allowed_cidrs
         elif self.open_to_any_address:
             d["allowed_cidrs"] = None
+        if self.allowed_cidr_lists is not None:
+            d["allowed_cidr_lists"] = self.allowed_cidr_lists
         return d
 
 

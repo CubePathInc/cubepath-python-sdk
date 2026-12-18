@@ -682,6 +682,14 @@ user = client.managed_databases.create_user(db.uuid, CreateManagedDatabaseUserRe
 print(user.password)  # only returned here
 
 client.managed_databases.scale(db.uuid, replicas=3)
+
+# Who can connect: typed networks and/or your own Managed Lists of kind ip (at most 10); the firewall applies the union
+client.managed_databases.update(db.uuid, UpdateManagedDatabaseRequest(
+    allowed_cidrs=["203.0.113.0/24"],
+    allowed_cidr_lists=["<list uuid>"],
+))
+fw = client.managed_databases.get(db.uuid)
+print(fw.allowed_cidrs, fw.allowed_cidr_lists, fw.allowed_cidrs_effective)  # typed, list uuids, what is applied
 client.managed_databases.update_config(db.uuid, {"max_connections": 200})
 client.managed_databases.delete(db.uuid)
 ```

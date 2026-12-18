@@ -126,6 +126,8 @@ def test_credentials_endpoints_and_detail_fields() -> None:
                 "backup_hour_utc": 3,
                 "read_host": None,
                 "allowed_cidrs": ["203.0.113.0/24"],
+                "allowed_cidr_lists": ["l1"],
+                "allowed_cidrs_effective": ["203.0.113.0/24", "198.51.100.7"],
                 "restore_report": {
                     "summary": "1 topic restored, 1 gap",
                     "topics": [
@@ -153,6 +155,7 @@ def test_credentials_endpoints_and_detail_fields() -> None:
     assert creds.read_host is None and creds.endpoints[1].role == "broker" and creds.endpoints[1].tls
     assert creds.connection_options["sasl_mechanism"] == "SCRAM-SHA-512"
     db = client.managed_databases.get("m1")
+    assert db.allowed_cidr_lists == ["l1"] and db.allowed_cidrs_effective == ["203.0.113.0/24", "198.51.100.7"]
     assert db.allowed_cidrs == ["203.0.113.0/24"] and db.engine_version == "4.0.1" and db.backup_hour_utc == 3
     report = db.restore_report
     assert report is not None and report.summary == "1 topic restored, 1 gap" and report.warnings == ["a gap in orders"]
@@ -187,6 +190,7 @@ def test_create_update_scale_restore_bodies() -> None:
             replicas=1,
             backup=ManagedDatabaseBackupConfig(),
             allowed_cidrs=["203.0.113.0/24"],
+            allowed_cidr_lists=["l1"],
         )
     )
     assert body(calls[0]) == {
@@ -198,6 +202,7 @@ def test_create_update_scale_restore_bodies() -> None:
         "replicas": 1,
         "backup": {"retention_days": 7},
         "allowed_cidrs": ["203.0.113.0/24"],
+        "allowed_cidr_lists": ["l1"],
     }
 
     md.update("m1", UpdateManagedDatabaseRequest(allowed_cidrs=["198.51.100.0/24"]))
@@ -205,24 +210,26 @@ def test_create_update_scale_restore_bodies() -> None:
     md.update("m1", UpdateManagedDatabaseRequest(open_to_any_address=True))
     assert body(calls[2]) == {"allowed_cidrs": None}
     md.update("m1", UpdateManagedDatabaseRequest(label="x"))
-    assert "allowed_cidrs" not in body(calls[3])
+    assert "allowed_cidrs" not in body(calls[3]) and "allowed_cidr_lists" not in body(calls[3])
+    md.update("m1", UpdateManagedDatabaseRequest(allowed_cidr_lists=[]))
+    assert body(calls[4]) == {"allowed_cidr_lists": []}
 
     md.scale("m1", replicas=1, confirm_data_redundancy_loss=True)
-    assert body(calls[4]) == {"replicas": 1, "confirm_data_redundancy_loss": True}
+    assert body(calls[5]) == {"replicas": 1, "confirm_data_redundancy_loss": True}
     md.scale("m1", replicas=3)
-    assert body(calls[5]) == {"replicas": 3}
+    assert body(calls[6]) == {"replicas": 3}
 
     assert md.backup("m1").uuid == "m1"
-    assert calls[6].method == "POST" and calls[6].url.path == "/managed-databases/m1/backups"
+    assert calls[7].method == "POST" and calls[7].url.path == "/managed-databases/m1/backups"
     restored = md.restore(
         "m1",
         RestoreManagedDatabaseRequest(name="copy", restore_to_time="2026-12-01T10:00:00", restore_topics=["a", "b"]),
     )
     assert restored.uuid == "m2"
-    assert calls[7].url.path == "/managed-databases/m1/restore"
-    assert body(calls[7]) == {"name": "copy", "restore_to_time": "2026-12-01T10:00:00", "restore_topics": ["a", "b"]}
+    assert calls[8].url.path == "/managed-databases/m1/restore"
+    assert body(calls[8]) == {"name": "copy", "restore_to_time": "2026-12-01T10:00:00", "restore_topics": ["a", "b"]}
     md.restore("m1", RestoreManagedDatabaseRequest(name="copy"))
-    assert body(calls[8]) == {"name": "copy"}
+    assert body(calls[9]) == {"name": "copy"}
 
 
 def test_users_access() -> None:
