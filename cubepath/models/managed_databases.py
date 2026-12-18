@@ -324,11 +324,11 @@ class UpdateManagedDatabaseRequest:
     label: str | None = None
     backup: ManagedDatabaseBackupPolicyUpdate | None = None
     allowed_cidrs: list[str] | None = None
-    """Replaces the typed networks that can connect; it must not be empty. To clear the typed part, set
-    open_to_any_address."""
+    """Replaces the typed networks that can connect. With no list left it must not be empty: open the database with
+    open_to_any_address instead. An empty list clears the typed networks while the database keeps its lists."""
     open_to_any_address: bool = False
-    """Sends allowed_cidrs as an explicit null (clears the typed networks; the database opens to any address only when
-    no list is left either)."""
+    """Clears the typed networks and the lists (both sent as an explicit null): the database opens to any address.
+    It cannot be combined with allowed_cidrs or allowed_cidr_lists."""
     allowed_cidr_lists: list[str] | None = None
     """Replaces the Managed Lists (uuids, at most 10). An empty list clears them; None keeps them."""
 
@@ -340,10 +340,14 @@ class UpdateManagedDatabaseRequest:
             d["label"] = self.label
         if self.backup is not None:
             d["backup"] = self.backup.to_dict()
-        if self.allowed_cidrs:
-            d["allowed_cidrs"] = self.allowed_cidrs
-        elif self.open_to_any_address:
+        if self.open_to_any_address:
+            if self.allowed_cidrs is not None or self.allowed_cidr_lists is not None:
+                raise ValueError("open_to_any_address cannot be combined with allowed_cidrs or allowed_cidr_lists")
             d["allowed_cidrs"] = None
+            d["allowed_cidr_lists"] = None
+            return d
+        if self.allowed_cidrs is not None:
+            d["allowed_cidrs"] = self.allowed_cidrs
         if self.allowed_cidr_lists is not None:
             d["allowed_cidr_lists"] = self.allowed_cidr_lists
         return d

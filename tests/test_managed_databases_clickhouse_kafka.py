@@ -208,7 +208,7 @@ def test_create_update_scale_restore_bodies() -> None:
     md.update("m1", UpdateManagedDatabaseRequest(allowed_cidrs=["198.51.100.0/24"]))
     assert calls[1].method == "PATCH" and body(calls[1]) == {"allowed_cidrs": ["198.51.100.0/24"]}
     md.update("m1", UpdateManagedDatabaseRequest(open_to_any_address=True))
-    assert body(calls[2]) == {"allowed_cidrs": None}
+    assert body(calls[2]) == {"allowed_cidrs": None, "allowed_cidr_lists": None}
     md.update("m1", UpdateManagedDatabaseRequest(label="x"))
     assert "allowed_cidrs" not in body(calls[3]) and "allowed_cidr_lists" not in body(calls[3])
     md.update("m1", UpdateManagedDatabaseRequest(allowed_cidr_lists=[]))
