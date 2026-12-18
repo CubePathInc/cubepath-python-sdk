@@ -10,7 +10,7 @@ import httpx
 from cubepath.exceptions import APIError
 
 DEFAULT_BASE_URL = "https://api.cubepath.com"
-SDK_VERSION = "0.20.0"
+SDK_VERSION = "0.21.0"
 CLIENT_NAME = "cubepath-python-sdk"
 CLIENT_HEADER = "X-CubePath-Client"
 DEFAULT_TIMEOUT = 30.0
