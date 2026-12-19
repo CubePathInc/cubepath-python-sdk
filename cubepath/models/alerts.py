@@ -41,7 +41,6 @@ NOTIFICATOR_TYPES = (
     "discord",
     "pagerduty",
     "squadcast",
-    "betterstack",
     "signed_webhook",
     "teams",
     "telegram",
@@ -55,7 +54,7 @@ class Notificator:
     id: str = ""
     name: str = ""
     type: str = ""
-    """One of NOTIFICATOR_TYPES (email, slack, discord, pagerduty, squadcast, betterstack, signed_webhook, teams,
+    """One of NOTIFICATOR_TYPES (email, slack, discord, pagerduty, squadcast, signed_webhook, teams,
     telegram), or a type the API added later."""
     config: dict[str, Any] = field(default_factory=dict)
     """Public settings as saved. Secret settings (webhook URLs, routing keys, bot tokens) are masked in every
@@ -82,14 +81,14 @@ class CreateNotificatorRequest:
     config: dict[str, Any] = field(default_factory=dict)
     """One flat dict of text settings; the API stores the secret ones encrypted.
 
-    - slack, discord, squadcast, betterstack, teams: ``{"webhook_url": "https://..."}``
+    - slack, discord, squadcast, teams: ``{"webhook_url": "https://..."}``
     - pagerduty: ``{"routing_key": "<32 characters>", "region": "us" | "eu"}``
     - signed_webhook: ``{"webhook_url": "https://..."}`` and optionally ``auth_token``; the signing secret is created
       by the API and returned once in ``Notificator.signing_secret``
     - telegram: ``{"bot_token": "...", "chat_id": "..."}``
     - email needs none (the account email is used)
 
-    pagerduty, squadcast, betterstack and signed_webhook also take ``severity`` (auto, critical, error, warning,
+    pagerduty, squadcast and signed_webhook also take ``severity`` (auto, critical, error, warning,
     info) and all but slack, discord and email take ``lang`` (en or es). ``AlertService.list_notificator_types()``
     gives the exact settings of each type."""
     enabled: bool = True
