@@ -276,11 +276,11 @@ class CreateManagedDatabaseRequest:
     """Defaults per engine."""
     backup: ManagedDatabaseBackupConfig | None = None
     allowed_cidrs: list[str] | None = None
-    """Networks that can connect (IPv4 or IPv6 CIDR, at most 32; private, loopback, link-local and carrier-grade NAT
+    """Networks that can connect (IPv4 or IPv6 CIDR, at most 256; private, loopback, link-local and carrier-grade NAT
     ranges are refused). None, with no lists, leaves the database open to any address."""
     allowed_cidr_lists: list[str] | None = None
     """Uuids of your own Managed Lists of kind ip (at most 10); their items are allowed as well. Typed networks plus
-    items are at most 32."""
+    items are at most 256."""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
