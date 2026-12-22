@@ -31,3 +31,20 @@ def test_discount_fields_default_to_none():
 def test_kubernetes_plan_location_id():
     assert KubernetesPlan.from_dict({"location_id": 5}).location_id == 5
     assert KubernetesPlan.from_dict({}).location_id is None
+
+
+def test_period_only_plan_has_no_hourly_price():
+    for cls in (VPSPlan, VPSPlanOption):
+        p = cls.from_dict(
+            {
+                "plan_name": "p.only",
+                "price_per_hour": None,
+                "effective_price_per_hour": None,
+                "discount_percent": None,
+                "discount_label": None,
+            }
+        )
+        assert p.price_per_hour is None
+        assert p.effective_price_per_hour is None
+        assert p.discount_percent is None
+        assert p.discount_label is None

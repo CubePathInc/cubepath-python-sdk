@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.0 (2026-12-23)
+
+- `VPSPlan.price_per_hour` and `VPSPlanOption.price_per_hour` are `None` for a plan sold only by period (1, 3, 6 or 12 months), which has no hourly price; they no longer default to `""` / `0.0`. `effective_price_per_hour`, `discount_percent` and `discount_label` are `None` for those plans too.
+
 ## 0.22.0 (2026-12-19)
 
 - Notification channel types PagerDuty, Squadcast, signed webhook, Teams and Telegram. `NOTIFICATOR_TYPES` lists them; `type` still accepts any text, so a type the API adds later works. The docstrings of `Notificator` and `CreateNotificatorRequest` describe the `config` of each type.

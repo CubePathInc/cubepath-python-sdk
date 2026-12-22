@@ -41,7 +41,8 @@ class VPSPlan:
     ram: int = 0
     storage: int = 0
     bandwidth: int = 0
-    price_per_hour: str = ""
+    price_per_hour: str | None = None
+    """List price per hour; None for a plan sold only by period (1, 3, 6 or 12 months), which has no hourly price."""
     effective_price_per_hour: float | None = None
     """Hourly price with the active discount; None when there is no discount. price_per_hour stays the list price."""
     discount_percent: float | None = None
@@ -395,7 +396,8 @@ class VPSPlanOption:
     """GB."""
     bandwidth: int = 0
     """TB per month."""
-    price_per_hour: float = 0.0
+    price_per_hour: float | None = None
+    """List price per hour; None for a plan sold only by period (1, 3, 6 or 12 months), which has no hourly price."""
     effective_price_per_hour: float | None = None
     """Hourly price with the active discount; None when there is no discount. price_per_hour stays the list price."""
     discount_percent: float | None = None
