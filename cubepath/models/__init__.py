@@ -1,3 +1,4 @@
+from cubepath.models.account import *  # noqa: F403
 from cubepath.models.alerts import *  # noqa: F403
 from cubepath.models.baremetal import *  # noqa: F403
 from cubepath.models.cdn import *  # noqa: F403

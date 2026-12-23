@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.24.0 (2026-12-23)
+
+Support for API tokens limited to projects. No existing method changes its signature.
+
+- `is_forbidden(err)` and `APIError.is_forbidden()` for a 403 (with a limited token, every route of the organization answers 403).
+- `CubePathClient.limited` is True once an answer carried the `X-CubePath-Limited` header, which the API sends on every answer to a token limited to projects. It never goes back to False.
+- `client.account.me()` (`GET /account/me`, scope `account:read`) returns `AccountMe` with `project_access`: mode, the projects the token reaches and whether the token is limited.
+- The 404 of `vps.get` and `projects.get` says, with a limited token, that the resource may be outside the projects of the token.
+- README: a "not found" can also mean "outside the projects of the token", and a create call without a project id gets `project.id_required`.
+
 ## 0.23.0 (2026-12-23)
 
 - `VPSPlan.price_per_hour` and `VPSPlanOption.price_per_hour` are `None` for a plan sold only by period (1, 3, 6 or 12 months), which has no hourly price; they no longer default to `""` / `0.0`. `effective_price_per_hour`, `discount_percent` and `discount_label` are `None` for those plans too.

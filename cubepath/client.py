@@ -10,9 +10,11 @@ import httpx
 from cubepath.exceptions import APIError
 
 DEFAULT_BASE_URL = "https://api.cubepath.com"
-SDK_VERSION = "0.23.0"
+SDK_VERSION = "0.24.0"
 CLIENT_NAME = "cubepath-python-sdk"
 CLIENT_HEADER = "X-CubePath-Client"
+# Set by the API on every answer to a token limited to projects (any status).
+LIMITED_HEADER = "X-CubePath-Limited"
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_RETRY_WAIT_MIN = 1.0
@@ -75,6 +77,7 @@ class CubePathClient:
         self._rate_limit_interval = rate_limit_interval
         self._last_request_time: float = 0.0
         self._user_agent = user_agent or f"cubepath-sdk-python/{SDK_VERSION}"
+        self._limited = False
 
         if http_client is not None:
             self._http = http_client
@@ -88,6 +91,7 @@ class CubePathClient:
             )
 
         # Lazy-init services
+        from cubepath.services.account import AccountService
         from cubepath.services.ai_gateway import AIGatewayService
         from cubepath.services.alerts import AlertService
         from cubepath.services.baremetal import BaremetalService
@@ -109,6 +113,7 @@ class CubePathClient:
         from cubepath.services.transcoder import TranscoderService
         from cubepath.services.vps import VPSService
 
+        self.account = AccountService(self)
         self.projects = ProjectService(self)
         self.ssh_keys = SSHKeyService(self)
         self.vps = VPSService(self)
@@ -130,6 +135,23 @@ class CubePathClient:
         self.alerts = AlertService(self)
         self.transcoder = TranscoderService(self)
         self.ai_gateway = AIGatewayService(self, base_url=ai_gateway_base_url)
+
+    @property
+    def limited(self) -> bool:
+        """True once an answer carried ``X-CubePath-Limited``: the token is limited to projects.
+
+        The API sends the header on every answer to such a token (2xx, 4xx and 5xx). It is False before the first
+        answer, and once True it stays True for the life of the client. With a limited token a 404 also means
+        "outside the projects of the token", and a call that creates a resource needs an explicit project id
+        (without one the API answers 400 ``project.id_required``).
+        """
+        return self._limited
+
+    def not_found(self, detail: str) -> APIError:
+        """The 404 :class:`APIError` of a lookup the SDK does by listing (the API has no route for it)."""
+        if self._limited:
+            detail += " (or it is outside the projects this API token is limited to)"
+        return APIError(404, "Not Found", detail)
 
     # ── HTTP helpers ──────────────────────────────────────────────
 
@@ -229,6 +251,9 @@ class CubePathClient:
                     time.sleep(self._backoff(attempt))
                     continue
                 raise
+
+            if resp.headers.get(LIMITED_HEADER):
+                self._limited = True
 
             if resp.status_code >= 400:
                 if self._should_retry(resp.status_code) and attempt < max_retries:

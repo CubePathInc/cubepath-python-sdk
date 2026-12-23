@@ -20,6 +20,10 @@ class APIError(Exception):
     def is_not_found(self) -> bool:
         return self.status_code == 404
 
+    def is_forbidden(self) -> bool:
+        """A 403. With a token limited to projects, every route of the organization answers 403."""
+        return self.status_code == 403
+
     def is_conflict(self) -> bool:
         return self.status_code == 409
 
@@ -48,3 +52,7 @@ def is_rate_limited(err: BaseException) -> bool:
 
 def is_bad_request(err: BaseException) -> bool:
     return isinstance(err, APIError) and err.is_bad_request()
+
+
+def is_forbidden(err: BaseException) -> bool:
+    return isinstance(err, APIError) and err.is_forbidden()

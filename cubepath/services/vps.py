@@ -141,9 +141,7 @@ class VPSService:
             for v in proj.get("vps", []):
                 if v.get("id") == vps_id:
                     return VPS.from_dict(v)
-        from cubepath.exceptions import APIError
-
-        raise APIError(404, "Not Found", f"vps {vps_id} not found")
+        raise self._client.not_found(f"vps {vps_id} not found")
 
     def destroy(self, vps_id: str, release_ips: bool = True) -> None:
         """Destroy the server. With release_ips=False its floating IPs stay in the organization."""

@@ -117,6 +117,24 @@ except APIError as e:
         print(f"API error: {e}")
 ```
 
+### Tokens limited to projects
+
+An API token can be limited to some projects of the organization (a project collaborator's token always is). With such a token:
+
+- `is_not_found` also means "outside the projects of the token": a resource of another project gets the same 404 as one that does not exist. `vps.get` and `projects.get` look the resource up in `GET /projects/` and raise a 404 `APIError` when it is not there.
+- A route of the organization (floating IPs, alert channels, creating or deleting projects...) answers 403: use `is_forbidden(err)` or `err.is_forbidden()`.
+- A call that creates a resource needs an explicit project id. Without one the API does not pick a "default project": it answers 400 `project.id_required`.
+- `client.limited` is True once any answer carried the `X-CubePath-Limited: projects` header (success or error). It stays True for the life of the client, and it is False before the first answer.
+- `client.account.me()` (token scope `account:read`) returns `project_access`: `mode` (`all` or `selected`), the `projects` the token reaches (`id`, `name`, `role`) and `token_limited`.
+
+```python
+try:
+    client.vps.get(vps_id)
+except APIError as e:
+    if e.is_not_found() and client.limited:
+        ...  # not found, or outside the projects of this token: do not treat it as "already deleted"
+```
+
 ## GraphQL
 
 Reads of statistics are served by `POST /graphql`, with the same HTTP client, API token, rate limit and retries as the

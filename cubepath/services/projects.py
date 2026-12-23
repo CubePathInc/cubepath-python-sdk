@@ -25,9 +25,7 @@ class ProjectService:
         for p in projects:
             if str(p.project.id) == str(project_id):
                 return p
-        from cubepath.exceptions import APIError
-
-        raise APIError(404, "Not Found", f"project {project_id} not found")
+        raise self._client.not_found(f"project {project_id} not found")
 
     def update(self, project_id: str, name: str) -> None:
         """Rename a project."""
